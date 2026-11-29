@@ -1,86 +1,36 @@
-# Protected logon startup
+# 受保护的登录自启
 
-The logon task runs with the highest available token. It must never execute a
-file that the signed-in user's ordinary token can replace, because a replaced
-file would then start elevated at the next sign-in without a UAC prompt.
+登录自启任务以最高可用权限运行，绝不能执行当前登录用户普通权限就能替换的文件——否则普通进程替换该文件后，下次登录就会在不弹 UAC 的情况下直接获得管理员权限。
 
-## Invariants
+## 安全约束
 
-- The task action is always
-  `C:\Program Files\Power Meter\autostart\<SID>\PowerMeter.exe`. That folder,
-  `autostart` and `Power Meter` carry an explicit, non-inherited DACL (SYSTEM
-  and Administrators full control, Users read and execute) and are owned by
-  Administrators, as are the copied files.
-- Only an elevated process writes the copy, and it copies only its own image
-  plus an `IntelMSR.bin` beside it. A process running from a protected copy
-  never copies from its recorded source (`source.txt`).
-- A task in this program's shape that runs a user-writable file is never
-  reported as working startup and is not migrated. This program never
-  registers one, and an ordinary token cannot register an elevated task
-  (the scheduler denies it), so only an elevated process could have.
-- A confirmation to replace another installation's startup covers the task
-  definition and the copy's recorded owner.
-- The task ACL allows the ordinary token to read, run and delete it,
-  but not rewrite its action.
-- A same-name task in a shape this program never registers (edited by the
-  user or another program) is never modified or adopted. Removal treats it as
-  absent: this installation's copy is still removed, `--remove-autostart`
-  returns 6 instead of failing, uninstall completes with a manual-deletion
-  notice, and the in-app switch reads as off with the same hint.
-- Nothing refreshes the copy but an elevated process. The app has no
-  self-update; one would have to go through an elevated run as well.
+- 计划任务的执行路径固定为 `C:\Program Files\Power Meter\autostart\<SID>\PowerMeter.exe`。该目录、`autostart` 以及 `Power Meter` 均配置显式且不继承的 DACL（SYSTEM 和 Administrators 拥有完全控制权，Users 仅有读取和执行权限），所有者为 Administrators，复制进去的文件同样如此。
+- 只有已提权的进程才能写入受保护副本，且只复制自身可执行文件及同目录的 `IntelMSR.bin`。从受保护副本启动的进程绝不从记录的来源路径（`source.txt`）反向复制更新。
+- 凡是结构符合本程序格式、却指向用户可写路径的计划任务，绝不视为有效自启，也不自动迁移。本程序从不创建此类任务，普通权限也无法注册最高权限任务（任务计划程序会拒绝），因此此类任务只可能是提权进程外部写入的。
+- 确认替换另一处安装的自启配置时，同时覆盖计划任务定义和副本记录的来源归属。
+- 计划任务的 ACL 允许普通权限读取、运行和删除，但禁止改写其执行操作。
+- 若存在同名但配置格式非本程序生成的任务（由用户或其他软件修改过），本程序不修改也不接管。清理时视其为不存在：本安装的受保护副本照常删除，`--remove-autostart` 返回退出码 6 而不报错，卸载流程正常完成并提示用户手动删除，应用内开关显示为关闭并给出同样提示。
+- 除了已提权的来源进程之外，没有任何路径能刷新受保护副本。本应用没有静默自更新；即便未来引入更新机制，也必须经提权流程完成。
 
-## Testing
+## 测试覆盖
 
-`internal/autostart/policy_test.go` and `task_test.go` cover the decision
-table and the task shape on every platform. With `POWERMETER_LIVE=1` and an
-elevated token, `go test ./internal/autostart` on Windows registers, reads,
-replaces and removes real tasks and protected copies under isolated names,
-and checks the ordinary token's attempts on them through a helper process
-(`probe_windows_test.go`); the `Windows validation` workflow runs it.
-`tools/release install-test` covers real install, reinstall and uninstall.
+`internal/autostart/policy_test.go` 与 `task_test.go` 在各平台覆盖策略决策表与任务配置格式。在 Windows 上以管理员权限设置 `POWERMETER_LIVE=1` 运行 `go test ./internal/autostart` 时，会在隔离名称下真实注册、读取、替换和删除计划任务及受保护副本，并通过辅助进程（`probe_windows_test.go`）验证普通权限对它们的访问均被拒绝；`Windows validation` 工作流会运行该测试。`tools/release install-test` 覆盖真实安装、覆盖安装与卸载。
 
-The UAC prompt raised by an unelevated setup or uninstaller cannot be answered
-by automation, so that branch (and its declined fallback) is checked in the
-physical acceptance (`host-acceptance.md`) and by code review.
+普通权限运行安装器或卸载器时弹出的 UAC 提示无法由自动化脚本点击，因此该分支（以及拒绝提权后的回退逻辑）通过实机验收（`host-acceptance.md`）与代码审查验证。
 
-## Host results
+## 实机测试记录
 
-Observed with Power Meter 1.5 (the C# program, whose task and installer
-followed the same rules under its old names) on a real installation, with the
-real AppId, task name and protected root:
+在 Power Meter 1.5（C# 版本，沿用相同规则但使用旧名称）的真实安装环境下，使用真实 AppId、任务名与受保护目录实测：
 
-- Under the ordinary token, replacing the user-folder EXEs succeeds, while
-  opening the copy for write, creating a file beside it, renaming or deleting
-  it, renaming its folder, adding an ACE and rewriting the task action are all
-  denied. The on-demand task run then starts the original protected build,
-  elevated.
-- With a newer build placed in the install folder by the ordinary token,
-  `--sync-autostart` returns 3 and leaves the copy unchanged. Upgrading while
-  the logon instance runs refreshes the copy, keeps the task definition
-  byte-identical, and restarts the instance from the refreshed copy, elevated.
-- Ordinary `--remove-autostart` on an enabled task returns 3 (task deleted,
-  copy kept); an elevated `--sync-autostart` then removes the unused copy and
-  folders. Uninstall removes task, copy and `Program Files\Power Meter`.
+- 普通权限下替换用户目录里的 EXE 可以成功，但对受保护副本执行写入、在同目录新建文件、重命名或删除副本、重命名其目录、追加 ACE 以及改写任务操作均被系统拒绝。手动触发计划任务后，启动的仍是原受保护版本且具备管理员权限。
+- 普通权限在安装目录放入新版 EXE 后，运行 `--sync-autostart` 返回退出码 3 且受保护副本保持不变。在自启实例运行期间执行升级，会刷新受保护副本、保持任务定义逐字节一致，并以管理员权限重启自启实例。
+- 在任务启用状态下以普通权限运行 `--remove-autostart` 返回退出码 3（任务已删、副本保留）；随后以管理员权限运行 `--sync-autostart` 会清理不再使用的副本及目录。卸载操作会一并删除任务、副本及 `Program Files\Power Meter`。
 
-Sign-out and sign-in were not performed on 1.5; the scheduler's on-demand run
-uses the same principal and action as the logon trigger.
+1.5 上未执行注销再登录测试；任务计划程序的手动运行复用与登录触发器相同的安全主体和操作定义。
 
-Observed with Power Meter 1.6.0 (Go) after a fresh install on the same
-notebook:
+在 Power Meter 1.6.0（Go 版本）于同一台笔记本全新安装后实测：
 
-- Enabling startup from the elevated window registers
-  `PowerMeter.Logon.<SID>` for the user's interactive logon at the highest
-  run level. The task runs the protected copy with `--autostart`, does not
-  stop on battery, ignores new instances and has no time limit. The copy
-  matches the installed EXE; only SYSTEM and Administrators can write to its
-  folder.
-- An on-demand run while the window is open starts no second process. After
-  the instance is stopped, a run starts the protected copy elevated in the
-  tray without a window or UAC. Starting the installed EXE under the ordinary
-  token then brings that window back without UAC.
-- Sign-out and sign-in: the task started the protected copy elevated in the
-  tray right after logon, with no UAC.
-- Under the ordinary token the scheduler denies registering a task at the
-  highest run level (`Register-ScheduledTask` and `schtasks /rl HIGHEST`
-  both get access denied), while a task at the limited level registers.
+- 在提权窗口中开启开机自启，成功为当前用户交互登录注册最高权限任务 `PowerMeter.Logon.<SID>`。该任务带 `--autostart` 运行受保护副本，电池供电不停止，忽略重复实例，无运行时间上限。受保护副本与已安装 EXE 逐字节一致，目录仅 SYSTEM 与 Administrators 可写。
+- 窗口已打开时手动触发任务，不会启动第二个进程；退出应用后手动触发，受保护副本以管理员权限直接进入托盘，无窗口、无 UAC；此时以普通权限启动已安装的 EXE，无需 UAC 即可唤回该窗口。
+- 注销并重新登录：登录后任务立即以管理员权限在托盘中启动受保护副本，无 UAC 提示。
+- 普通权限下任务计划程序拒绝注册最高权限任务（`Register-ScheduledTask` 与 `schtasks /rl HIGHEST` 均返回拒绝访问），而普通权限级别的任务可以正常注册。
