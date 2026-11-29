@@ -1,105 +1,42 @@
-# Window, localization and installer
+# 窗口绘制、本地化与安装包
 
-## Window
+## 窗口
 
-The window is one panel in a transparent, frameless window: the app draws
-the panel's continuous corners, hairline outline and shadow itself, and only
-the panel takes the mouse (the shadow margin lets clicks through). It follows
-the system's light or dark appearance. Windows 11 is the only supported
-target; Windows 10 is not tested.
+主窗口是在无框透明窗口中绘制的单个面板：面板的连续曲率圆角、极细描边与阴影均由应用自行绘制，只有面板本体接收鼠标事件（阴影留白区域穿透点击）。外观随系统浅色/深色模式切换。仅支持 Windows 11，不测试也不兼容 Windows 10。
 
-The window is drawn on the CPU and shown through GDI, which DWM blends over
-the desktop by each pixel's alpha (`internal/winapp`, blur behind an empty
-region), without the Direct3D device of a transparent mygo window or of the
-GPU renderer, which keeps tens of megabytes of driver memory. A start into
-the tray makes no window until it is first shown; hidden into the tray, by
-its minimize button or by Windows, the window draws nothing until it shows
-again, where it was.
+窗口采用 CPU 绘制并通过 GDI 展示，由 DWM 按逐像素 alpha 通道与桌面混合（`internal/winapp`，对空区域启用 blur behind），避免使用透明 mygo 窗口或 GPU 渲染器所需的 Direct3D 设备，从而省去数十 MB 的驱动内存。登录自启进托盘时暂不创建窗口，直到首次显示时再创建；通过最小化按钮或系统动作隐藏到托盘后停止渲染，再次显示时回到原位置。
 
-Geometry is in DIPs, which mygo scales to each monitor's DPI. The panel is
-360 wide with a corner radius of 32; the cards sit 12 inside it with a
-radius of 20, so the corners are concentric. Every corner is continuous
-(`internal/gui/shape.go`: Figma's corner smoothing at 0.6), not a circular
-arc. The title bar and the footer are each 48 high. The title is MiSans
-Semibold 16, set 1.5 below the bar's centre: centred by its box, the Chinese
-title looks higher than the thin icon buttons beside it.
+界面尺寸以 DIP 为单位，由 mygo 按各显示器 DPI 缩放。面板宽 360、圆角半径 32；内部卡片距面板边缘 12、圆角半径 20，形成同心圆角。所有圆角均为连续曲率（`internal/gui/shape.go`，对应 Figma 的 0.6 平滑度），而非普通圆弧。标题栏与底栏高度各为 48。标题采用 MiSans Semibold 16，相对标题栏垂直中心下移 1.5 DIP：若按字框居中，中文标题在视觉上会比旁边的细线图标按钮偏高。
 
-From the top:
+自上而下的结构如下：
 
-- Title bar: the app's name, then pin, minimize and close (close hovers red).
-  Dragging the bar moves the window.
-- Reading card: the display-mode tabs (整机功率 / 电池端, one face, the chosen
-  one in full ink) with the reading's exact boundary on the right; the
-  headline, with a smaller `≈` and unit; the supply state (Lucide glyph and
-  words) beside the battery's voltage, current and level; the 30-minute
-  trend; the 10-minute mean and 5-minute peak. Where a pair of lines does not
-  fit side by side (English is longer), the app measures them in MiSans and
-  stacks them, and the window grows to fit; nothing is cut off.
-- Rows card: the three boundaries the headline does not show.
-- Notice card, when needed: why a reading or setting is missing, and the
-  restart as administrator that would help.
-- Footer: the update time and the settings button. Its popover holds logon
-  startup, language, the current privilege with the administrator restart,
-  and the note that the interface uses MiSans (the font licence asks for it).
+- **标题栏**：依次为应用名称、置顶、最小化和关闭按钮（关闭按钮悬停变红）。拖动标题栏可移动窗口。
+- **读数卡片**：顶部左侧为显示模式标签（整机功率 / 电池端，同一字形，选中项深色显示），右侧为当前读数的精确功率边界；中间为主数字（`≈` 与单位字号较小）；其下并排显示供电状态（Lucide 图标与文字）以及电池电压、电流和电量；底部为 30 分钟趋势图，以及 10 分钟均值和 5 分钟峰值。当某行左右两段文案放不下时（英文通常更长），程序按 MiSans 实测宽度自动折为上下两行，并相应撑高窗口，避免截断。
+- **明细卡片**：展示主数字以外的其余三项功率边界。
+- **提示卡片（按需显示）**：说明某项读数或设置不可用的原因，并按需提供「以管理员身份重启」按钮。
+- **底栏**：显示更新时间与设置按钮。设置弹层包含开机自启、界面语言、当前权限状态与管理员重启按钮，以及使用 MiSans 字体的声明（字体许可要求保留）。
 
-Colours: neutral greys, one blue for data and actions, amber only to warn and
-red only for a sensor error. Estimates keep `≈` and a step lighter ink. The
-tray tile keeps solid state colours (green charging, amber discharging, grey
-otherwise) under white figures.
+配色方面：主体使用中性灰，数据和交互操作统一用一种蓝色，琥珀色仅用于提醒，红色仅用于传感器错误。估算值保留 `≈` 并采用浅一档文字色。托盘文字图标采用实色底配白色数字（充电绿色、放电琥珀色、其余状态灰色）。
 
-Text uses MiSans Regular, Medium and Semibold, embedded in the executable
-(`internal/fonts`) with the characters the interface shows (`tools/fonts`),
-and Microsoft YaHei UI for the others, as in a Windows error message;
-changing figures use tabular digits. Display figures use the typographic minus (U+2212); CLI
-reports and logs keep ASCII.
+文字使用内嵌在可执行文件中的 MiSans Regular、Medium 和 Semibold（`internal/fonts`，经 `tools/fonts` 按界面实际字集裁剪），界面之外的字符（如 Windows 原生报错）回退到 Microsoft YaHei UI；动态数值使用等宽数字。界面负数使用排版减号（U+2212），命令行报告与日志保持 ASCII。
 
-The trend records both display boundaries from the first reading, one point
-per second for 30 minutes, in memory only; switching mode keeps both. Until
-30 minutes are recorded the axis counts minutes from the first reading
-(0 … 30 分) and states the recorded time; the curve fills from the left and is
-never stretched. Afterwards the axis reads −30 分 … 现在. The line is the mean
-of each pixel column over a soft area, with the live point at its end. N/A
-readings, failed captures and timing gaps break the line instead of drawing
-zero.
+趋势图从首个读数起同时记录两种显示边界，每秒一点，在内存中保留最近 30 分钟；切换显示模式时两边记录均保留。累计不足 30 分钟时，横轴从首次采样起计时（`0 … 30 分`）并标明已记录时长，曲线从左向右自然延伸，不做拉伸；满 30 分钟后横轴变为 `−30 分 … 现在`。折线按每个像素列取均值绘制在柔和填充面积之上，末端标出实时点；遇到 `N/A`、采集失败或采样间隔过长时直接断线，不补零。
 
-Language defaults to the Windows UI language (Chinese locales use Simplified
-Chinese, other locales use English). The settings popover and the tray's
-「语言 / Language」 menu offer system default, Chinese and English; an explicit
-choice persists in `HKCU\Software\PowerMeter`. Cached hardware diagnostics
-are translated at presentation time, leaving OS exception details and user
-paths intact.
+界面语言默认跟随 Windows 显示语言（中文区域用简体中文，其他区域用英文）。设置弹层与托盘的「语言 / Language」菜单均支持「跟随系统」、中文和英文，显式选择持久化保存在 `HKCU\Software\PowerMeter`。缓存的硬件诊断信息在展示时即时翻译，保留操作系统异常详情与用户路径原文。
 
-## Verification
+## 预览与验证
 
 ```sh
 go run ./tools/fonts
 POWERMETER_PREVIEW_DIR=<dir> go test -run TestPreviews ./internal/gui
 ```
 
-renders every fixture state (starting, warming, early, charging, idle,
-discharging, supplemented, unavailable, and the settings popover) in Chinese
-and English, light and dark, at 100% and 175%, plus the tray tiles. They use
-deterministic fixture readings, not live laptop readings, and run on Linux
-too, once `go run ./tools/fonts` has fetched the fonts. Visual review covers the 175%
-previews in both languages and both appearances. On Windows, `PowerMeter.exe --screenshot` and
-`--tray-preview` render through the real app; `tools/release smoke` runs
-them.
+上述命令会渲染全部预设状态（启动中、预热中、早期采样、充电、空闲、放电、电池补充、不可用以及设置弹层）在中英文、浅色与深色、100% 与 175% 缩放下的窗口图，以及各状态托盘图标。预览使用确定性的模拟读数，不依赖真实笔记本，在 Linux 上拉取字体后即可运行。视觉审查须覆盖 175% 缩放下中英文、浅深色的全部预览图。在 Windows 上，`PowerMeter.exe --screenshot` 和 `--tray-preview` 通过真实程序渲染，`tools/release smoke` 会执行这两项检查。
 
-## Installer
+## 安装包
 
-The installer is the NSIS installer `mygo build` makes, with the steps in
-`installer/installer.nsh`. It installs for the current user into
-`%LOCALAPPDATA%\Programs\Power Meter`, without administrator rights, adds the
-Start menu entry `Power Meter`, and writes `THIRD-PARTY-NOTICES.txt` beside
-the program. It stops (exit code 3) while Power Meter 1.5 or earlier is
-installed and asks for that to be uninstalled first; nothing of 1.5 is
-migrated.
+安装包由 `mygo build` 调用 NSIS 生成，自定义步骤位于 `installer/installer.nsh`。它按当前用户安装到 `%LOCALAPPDATA%\Programs\Power Meter`，无需管理员权限；同时创建开始菜单入口 `Power Meter`，并在程序旁写出 `THIRD-PARTY-NOTICES.txt`。检测到本机已安装 Power Meter 1.5 或更早版本时，安装包会以退出码 3 中止并提示先卸载旧版，不迁移任何 1.5 数据。
 
-After the files are in place, setup runs `--sync-autostart`: an outdated
-protected copy is refreshed with one UAC prompt. The uninstaller first runs `--remove-autostart` and requests
-elevation to delete this installation's protected copy; a failed cleanup
-stops the uninstall and keeps the program. `tools/release install-test`
-checks the refusal over 1.5, install, reinstall and uninstall silently.
+文件就位后，安装器调用 `--sync-autostart`：若受保护副本已过期，会请求一次 UAC 刷新副本。卸载器先运行 `--remove-autostart`，再请求提权删除本安装的受保护副本；若清理失败则中止卸载并保留程序。`tools/release install-test` 以静默方式验证拒绝覆盖 1.5、全新安装、覆盖安装和卸载全流程。
 
-Portable files that are moved or renamed need startup enabled again from the
-new location, with the existing replacement confirmation.
+便携版文件移动位置或重命名后，须从新路径重新开启开机自启，并确认替换原路径配置。

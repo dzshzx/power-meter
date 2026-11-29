@@ -1,119 +1,43 @@
-# Physical laptop acceptance
+# 实体笔记本实机验收
 
-The automated Windows suite (`go test` on Windows, `tools/release smoke` and
-`tools/release install-test`, run by the `Windows validation` workflow)
-exercises the portable executable, package assets, and an isolated per-user
-installer lifecycle. A laptop with a real battery and an optional
-user-installed PawnIO driver needs separate observation. Record these checks
-against the exact candidate commit and built executable; pending checks do not
-count as passed.
+Windows 自动化测试套件（Windows 上的 `go test`、`tools/release smoke` 和 `tools/release install-test`，由 `Windows validation` 工作流运行）覆盖了便携版可执行文件、打包资源和隔离的每用户安装器生命周期。对于装有真实电池和可选用户自装 PawnIO 驱动的笔记本，还需要单独做实机观测。每项核对都必须对应确切的候选提交与构建产物；尚未执行的核对不得记为通过。
 
-## Checks
+## 核对清单
 
-- **Identity**: record `git rev-parse HEAD`, Windows build (`winver`), and
-  SHA-256 of the tested EXE/setup. Match the workflow run's commit.
-- **Battery operation**: on battery power, run
-  `PowerMeter.exe --power-probe report.txt 10` and observe the GUI. The battery
-  terminal value is negative, System Load Power is its positive magnitude, and
-  the display does not label it as measured adapter input. Save a redacted
-  probe report and screenshot.
-- **External power**: connect AC and repeat the probe. Charging shows positive
-  battery terminal power; supplementation, if observed, shows negative battery
-  terminal power. Estimated System Input Power uses platform plus signed battery
-  power and is marked estimated. Do not infer unobserved supplementation from
-  another state.
-- **Ordinary launch**: launch without elevation or cancel the GUI's UAC prompt.
-  Battery and CPU measurements remain available when supported; platform/Psys
-  explains unavailability. CLI diagnostics must not show UAC.
-- **Driver and admin launch**: only if the user has installed the official
-  PawnIO driver, launch the GUI as administrator and run `--power-probe`.
-  Record driver and hardware availability; Psys may still be unavailable on
-  unsupported wiring. Do not install a driver as part of this check.
-- **Protected logon startup**: follow `protected-autostart.md`: enable startup,
-  replace the user-folder EXE with the ordinary token, run the logon task,
-  upgrade and uninstall. The task only runs the admin-only copy, whose hash
-  tracks the installed version.
-- **Installed application**: install the exact setup under the current user,
-  check the installed EXE, Start Menu entry, notices and LGPL text, then
-  uninstall. Record the installed EXE SHA-256 and cleanup outcome.
+- **版本标识**：记录 `git rev-parse HEAD`、Windows 版本号（`winver`）以及被测 EXE / 安装包的 SHA-256，确认与工作流运行所用的提交一致。
+- **纯电池运行**：拔掉电源后运行 `PowerMeter.exe --power-probe report.txt 10` 并观察界面。电池端净功率应为负值，系统负载功率为其正的绝对值，且界面不将其标为实测适配器输入。留存脱敏后的探测报告与截图。
+- **外接电源运行**：插上适配器后重复探测。充电时电池端净功率为正；若观察到电池补充供电，电池端净功率为负。估算整机输入功率按「平台功率 + 带符号电池端净功率」计算并带有估算标识。不要凭其他状态推断未观测到的电池补充场景。
+- **普通权限启动**：以普通权限启动或取消界面的 UAC 提示。在硬件支持的情况下，电池和 CPU 读数仍正常可用；平台功率 / Psys 明确说明不可用原因。命令行诊断命令不得弹出 UAC。
+- **驱动与管理员启动**：仅在用户已自行安装官方 PawnIO 驱动时，以管理员身份启动界面并运行 `--power-probe`。记录驱动与硬件的可用情况；在主板未布线支持的机型上，Psys 仍可能不可用。本次核对中不得代为安装驱动。
+- **受保护登录自启**：按 `protected-autostart.md` 核对：开启开机自启、用普通权限替换用户目录下的 EXE、手动触发登录任务、升级并卸载。计划任务只能运行仅管理员可写的受保护副本，其哈希随已安装版本同步更新。
+- **安装包验收**：在当前用户下运行对应安装包，检查已安装 EXE、开始菜单入口、第三方声明与 LGPL 文本，随后卸载。记录已安装 EXE 的 SHA-256 与卸载清理结果。
 
-## Interactive acceptance
+## 交互式验收
 
-Use a separately copied development EXE; keep the installed release intact.
+请使用单独复制出的开发版 EXE 进行测试，保持已安装的正式版不动。
 
-1. Open without arguments under an ordinary token. Cancel UAC. Confirm a usable
-   ordinary window remains, the reason is visible, and battery/CPU readings are
-   retained. On external power, unavailable platform data means `N/A` / `--` for
-   the whole-system display.
-2. Select the administrator restart action. Cancel once, then accept. Verify
-   cancellation preserves the window, successful handoff leaves one development
-   window/tray, and the new process has an elevated token. Driver absence must
-   produce an explicit reason without another elevation loop.
-3. Change modes through the tabs in the reading card and the tray menu. Check the labels, number,
-   menu checkmark, statistics reset and saved mode after relaunch. When using another
-   administrator's credentials, preferences belong to that Windows account.
-4. Check 100%, 175% and 300% scaling and a return to 100%. Controls remain reachable
-   on a constrained screen; error messages remain readable/scrollable.
-5. Check charging, full/idle, unplugging, resuming from sleep and unavailable source
-   recovery. A mode or supply-state transition must not retain mixed statistics.
-6. If comparing a physical meter, identify its measurement boundary and record
-   values over the same interval as the software. Report the average difference
-   and response to load/charge changes; do not infer accuracy from nonsynchronous
-   screenshots or convert smoothing into an accuracy claim.
-7. Enable login startup from the development copy using a disposable test
-   account. Verify the registered executable path, user, interactive logon and
-   elevated run level. Start the task explicitly: the app must enter the tray
-   without another UAC dialog, and another scheduled start must not create a
-   duplicate instance. Battery operation must not prevent or stop the task.
-8. Disable login startup and read back that its task is gone. A moved portable
-   copy must not silently adopt another copy's registration; uninstall cleanup
-   must preserve registrations targeting other executable paths. Keep actual
-   reboot/logon acceptance distinct from a manual scheduled-task launch.
-9. Read Task Manager's Memory column (private working set) a minute after a
-   logon start into the tray, with the window open, and after hiding it into
-   the tray again: each under 30 MB. The window's corners and shadow show the
-   desktop behind them, and clicks on the shadow reach the window below.
-   - Measuring notes: Task Manager's Memory column is private working set (not
-     Private Bytes). To break it down by region, enumerate with `VirtualQueryEx`
-     and inspect page `Valid`/`Shared` bits via `QueryWorkingSetEx` (Go heaps
-     show as contiguous 4 MB arenas, DirectWrite font copies match font sizes as
-     private regions, and Intel GPU driver write-combined allocations have
-     protection `0x404`). Place a test EXE in a separate folder (single-instance
-     keys on EXE path); `--autostart` enters the tray without UAC and
-     `--no-elevate` opens the window without UAC. To verify corner transparency
-     reliably, capture the desktop before showing the window, crop the same
-     rectangle after, and compare the four corners pixel-by-pixel (visual
-     inspection alone can be fooled by Windows 11's backdrop).
+1. 以普通权限不带参数打开程序，取消 UAC 提示。确认普通权限窗口正常可用、不可用原因清晰可见、电池与 CPU 读数正常保留。外接电源下平台数据不可用时，整机功率显示为 `N/A` / `--`。
+2. 点击「以管理员身份重启」。先取消一次，再确认一次。验证取消后原窗口不受影响；授权后仅保留一个开发版窗口/托盘实例，且新进程已取得管理员令牌。缺少驱动时必须给出明确原因，不得陷入反复提权循环。
+3. 通过读数卡片内的标签页和托盘菜单切换显示模式。核对标题、数值、菜单勾选状态、统计重置以及重启后记忆的模式。若提权时输入了另一个管理员账号的凭据，偏好设置归属于该 Windows 账号。
+4. 依次测试 100%、175%、300% 缩放，再切回 100%。确认受限屏幕下所有控件仍可点击，错误提示完整可读或可滚动。
+5. 核对充电、满电/空闲、拔电、睡眠唤醒以及数据源恢复过程。切换模式或供电状态变化后，不得混入旧状态的统计数据。
+6. 若与实体功率计对照，须先明确其测量边界，并在同一时间段内同步记录软硬件读数。汇报平均差值及对负载/充电变化的响应速度；不要拿不同步的截图推断精度，也不要把平滑处理说成精度提升。
+7. 使用临时测试账号从开发版副本启用登录自启。核对计划任务的可执行文件路径、所属用户、交互登录触发器及最高权限级别。显式运行该任务：程序须直接进入托盘且不再弹出 UAC；再次触发不得产生重复实例；纯电池供电不得阻止或中止任务。
+8. 关闭登录自启并核对该任务已删除。移动便携版位置后不得静默接管旧副本的任务注册；卸载清理不得误删指向其他可执行文件路径的任务。注意区分真实的重启/重新登录验收与手动触发计划任务。
+9. 在登录自启进托盘 1 分钟后、打开窗口时、以及重新隐藏回托盘后，分别查看任务管理器的「内存」列（专用工作集）：三次均须低于 30 MB。窗口圆角与阴影能透出下方桌面，点击阴影区域可穿透到下层窗口。
+   - 测量说明：任务管理器「内存」列对应专用工作集（Private Working Set），而非 Private Bytes。如需按内存区域拆解，可用 `VirtualQueryEx` 枚举并用 `QueryWorkingSetEx` 检查页的 `Valid` / `Shared` 位（Go 堆表现为连续的 4 MB 区域，DirectWrite 字体副本作为私有区域与字体大小相当，Intel GPU 驱动的 write-combined 分配保护属性为 `0x404`）。请将测试 EXE 放在独立目录（单实例锁按 EXE 路径区分）；`--autostart` 无 UAC 进托盘，`--no-elevate` 无 UAC 打开窗口。如需严格核对圆角透明效果，在显示窗口前先截取桌面，显示后再截取同一矩形并逐像素比对四角（仅凭肉眼容易被 Windows 11 的背景材质误导）。
 
-## Confirmed on the target notebook
+## 目标笔记本实机确认记录
 
-- Cancelling the first UAC prompt keeps the ordinary window usable; the
-  administrator restart action succeeds after approval, with matching
-  whole-system window and tray readings.
-- Account-name normalization and the task ACL that lets the ordinary token
-  delete the task were set from live scheduler results, not only from tests.
-- Protected logon startup: see `protected-autostart.md`.
+- 取消首次 UAC 后普通窗口保持可用；点击管理员重启并授权后切换成功，窗口与托盘的整机读数一致。
+- 账号名规范化与允许普通权限删除任务的 ACL 规则均基于真实任务计划程序的实测结果确定，而非仅靠离线测试。
+- 受保护登录自启的实测记录见 `protected-autostart.md`。
 
-Power Meter 1.6.0, the first Go release, replaced 1.5.5 on the same notebook:
+Power Meter 1.6.0（首个 Go 版本）在同一台笔记本上替换 1.5.5 的验收记录：
 
-- `tools/release verify -version 1.6.0` passed on the notebook, and the EXE
-  installed from the public setup has the portable asset's SHA-256.
-- The 1.5.5 uninstaller removed its entry, folder, task and protected copy;
-  only its settings key stays, which 1.6.0 does not read.
-- Paired `--power-probe` runs of 1.5.5 and 1.6.0 on external power, under both
-  tokens, give the same report structure and readings within sampling noise.
-- The maintainer cancelled the first UAC prompt, then cancelled and accepted
-  the administrator restart: one elevated instance remained, with platform
-  power. On battery the window says System Load Power without `≈` and the tray
-  is amber; on external power it shows the estimate with `≈` and a green
-  tray. Statistics start again after the supply change.
-- Scaling 100%, 300% and back to 175%: no overlapping or clipped text. At
-  300% 1.6.0 kept the window (585 DIPs) taller than the work area (552
-  DIPs), so its footer overlapped the taskbar. Later builds refit the window
-  to the work area whenever the scaling or work area changes, also at
-  startup, and scroll the rest; checked on the notebook switching 175% to
-  300%, starting at 300% and returning to 175%.
-- Readings continue after resuming from modern standby. In the first minutes
-  after one resume the trend broke several times (sample gaps over 5 s);
-  the cause is not known yet (accepted as non-blocking; not tracked for
-  investigation unless gaps persist or distort readings).
+- `tools/release verify -version 1.6.0` 在该笔记本上通过，公开安装包安装出的 EXE 与便携版发布物的 SHA-256 一致。
+- 1.5.5 卸载器完整清除了其入口、目录、计划任务与受保护副本；仅保留旧版注册表设置键，1.6.0 不会读取它。
+- 1.5.5 与 1.6.0 在外接电源下分别以普通权限和管理员权限对照运行 `--power-probe`，报告结构一致，读数差异在采样噪声范围内。
+- 维护者先取消首次 UAC，再分别取消和确认管理员重启：最终只剩一个提权实例并正常读出平台功率。纯电池下窗口显示「系统负载功率」（无 `≈`）、托盘为琥珀色；外接电源下显示带 `≈` 的估算值、托盘为绿色；供电状态变化后统计正确重置。
+- 100%、300% 与切回 175% 缩放均无文字重叠或裁切。1.6.0 在 300% 缩放下窗口高度（585 DIP）曾超出工作区高度（552 DIP），导致底栏与任务栏重叠；后续构建改为在缩放或工作区变化及启动时自动适配工作区高度并允许内部滚动，已在该笔记本上实测从 175% 切到 300%、在 300% 下启动并切回 175%。
+- 从现代待机唤醒后读数可继续更新。某次唤醒后的最初几分钟内趋势图出现几次断线（采样间隔超过 5 秒），原因尚未查明（暂按非阻塞问题接受，若后续持续出现或扭曲读数再排查）。
