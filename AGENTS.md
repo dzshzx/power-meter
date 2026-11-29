@@ -1,65 +1,13 @@
-# Power Meter agent notes
+# power-meter 开发指南
 
-Power terminology and measurement boundaries are defined in `GLOSSARY.md`;
-build and packaging commands are in `README.md`, release details in
-`docs/release.md`, and PawnIO obligations in `third_party/NOTICE.md`. Release
-with `~/workspace/fleet-state/tools/rollout/rollout release power-meter`
-(`--bump minor|major` needs the maintainer's consent, `--dry-run` only builds
-and verifies, `--gate` runs the gate first). Which
-Windows interfaces and sensors can or cannot supply whole-system input power,
-as measured on the target notebook, is in
-`docs/research/system-input-power.md`; read it before adding or changing a
-power source. Manual laptop checks are in `docs/testing/host-acceptance.md`,
-and the logon-startup security invariants in
-`docs/testing/protected-autostart.md`.
+技术术语见 `GLOSSARY.md`，构建与打包见 `README.md`，发版见 `docs/release.md`，PawnIO 许可义务见 `third_party/NOTICE.md`。改动电源采集源前须先读 `docs/research/system-input-power.md`；本机实测与自启安全规范见 `docs/testing/host-acceptance.md`、`protected-autostart.md`、`ui-localization.md`。
 
-The app is Go with mygo native UI (`go tool mygo`, version pinned in
-`go.mod`); it ships for windows/amd64 only. Power Meter 1.5 and earlier was
-a C# program; the installer refuses to run while it is installed, and nothing
-of it is migrated: the settings key and task name are new. The install folder
-is not: fresh 1.5 installs used `%LOCALAPPDATA%\Programs\Power Meter` too, and
-only those upgraded from 1.4 or earlier stayed in `Battery Charge Meter`.
+应用采用 Go + mygo 原生界面（`go tool mygo`，版本固定在 `go.mod`），仅支持 `windows/amd64`，在 Linux 上交叉构建。不迁移 1.5 及更早的 C# 版本，安装器禁止共存。
 
-- Keep the manifest `asInvoker`: GUI startup requests elevation once, with
-  cancellation falling back to ordinary mode. CLI commands never request UAC.
-  PawnIO/Psys requires a user-installed official driver and elevated launch;
-  the app must not silently install it.
-- Display rules (`≈`/N/A, tones, statistics, tray text) live in
-  `meter.Session`, which returns a `meter.View` that `internal/gui` only
-  draws; snapshots come only from `power.Compose`. Startup decisions (exit
-  codes, steps, switch state) are pure functions in
-  `internal/autostart/policy.go`; the Windows files gather facts and carry
-  out the plans. Cover new rules through these interfaces with Go tests;
-  `--self-test` is the release EXE smoke.
-- The window draws everything itself in a transparent frameless window:
-  continuous corners (`internal/gui/shape.go`), MiSans, palette and metrics
-  in `internal/gui/theme.go`; its layout, localization and the installer's
-  behaviour are described in `docs/testing/ui-localization.md`. Check a UI change with the previews
-  (`POWERMETER_PREVIEW_DIR=<dir> go test -run TestPreviews ./internal/gui`)
-  and show them before committing; the maintainer judges the look. mygo
-  draws the window, so upgrading it is such a change: do it on its own.
-- Task Manager's Memory column stays under 30 MB, in the tray and with the
-  window (why: the `internal/app` package doc): the window is not a mygo
-  `Transparent` one and draws on the CPU, its alpha from
-  `winapp.BlendPixels`; it is made when it first shows and asked for no
-  frames while hidden; shapes take no mask along a side (`TestWindowHeap`).
-- MiSans is not in the repository (its licence forbids separate
-  distribution): `go run ./tools/fonts` fetches the pinned faces and cuts
-  them with `hb-subset` to the characters of the code's strings and the
-  catalogs, into `internal/fonts/misans/`; rerun it after adding UI text.
-  The program compiles and tests without them, so the gate and CodeQL
-  depend only on the commit; such a build draws with system fonts and fails
-  `--self-test`. The app must keep saying it uses MiSans (settings popover).
-- Portable EXE and per-user installer are equal release options. Preserve the
-  replaceable `IntelMSR.bin` sidecar, LGPL notice/licence and exact corresponding
-  source bundle; release assets include both formats, and every asset has a
-  `.sha256` file.
-- Gate: `bash scripts/check.sh` (Linux: format, vet and staticcheck for linux
-  and windows, Go tests, cognitive complexity; `wt land` runs it). Everything
-  is built on Linux, in CI as locally; Windows only tests. Windows-only tests,
-  the smoke run and the installer test run there on the Linux-built files:
-  the manually dispatched `Windows validation` workflow, or by hand as in
-  `docs/testing/manual-ci.md`.
-- A dependency change also needs `Windows validation` green before landing:
-  push the task branch and dispatch `ci.yml`.
-- `dist/` is generated; binaries belong in GitHub Releases.
+- **提权与驱动**：manifest 保持 `asInvoker`。GUI 启动时仅请求一次 UAC 提权，取消则降级普通模式运行；CLI 命令永不请求 UAC。PawnIO/Psys 须由用户自行安装官方驱动并提权启动，程序不得静默安装。
+- **架构分层**：显示逻辑归 `meter.Session`（产出 `meter.View`，`internal/gui` 只负责绘制），数据快照仅来自 `power.Compose`，开机自启策略为 `internal/autostart/policy.go` 中的纯函数。新增规则须补 Go 本地测试；`--self-test` 用作发布版 EXE 的冒烟测试。
+- **界面与预览**：自绘无框透明窗口（`internal/gui/shape.go`、`theme.go`）。修改界面后先生成预览图（`POWERMETER_PREVIEW_DIR=<dir> go test -run TestPreviews ./internal/gui`）给维护者确认再提交。升级 `mygo` 须单独成一次改动。
+- **内存上限（<30 MB）**：无论托盘常驻还是打开窗口，任务管理器「内存」列须低于 30 MB：走 CPU 绘制并经 `winapp.BlendPixels` 处理透明通道，首次显示时再创建窗口，隐藏时不请求帧渲染，图形不带侧边遮罩（由 `TestWindowHeap` 测试锁定）。
+- **字体**：MiSans 不入库；新增界面文案后须运行 `go run ./tools/fonts` 重新裁剪字集到 `internal/fonts/misans/`。无字集时仍可通过编译和常规测试，但 `--self-test` 会失败。设置弹窗须保留使用 MiSans 的声明。
+- **发布物**：便携 EXE 与每用户安装器同等对待，须保留可替换的 `IntelMSR.bin`、LGPL 许可与对应源码包，且每个发布资产附带 `.sha256` 文件。`dist/` 为生成目录，不入库。
+- **检查与发版**：合入前检查 `bash scripts/check.sh`。涉及依赖变更时，合入前须推分支并在 GitHub Actions 跑绿 `Windows validation`（`ci.yml`）。发版：`~/workspace/fleet-state/tools/rollout/rollout release power-meter`（升 `minor`/`major` 须维护者确认）。
