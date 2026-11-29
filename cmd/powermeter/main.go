@@ -1,5 +1,4 @@
-// Command powermeter is Power Meter: a notebook power monitor in a small
-// window and the notification area, with command-line diagnostics.
+// Command powermeter 实现 Power Meter 主程序：以小窗口和托盘图标监测笔记本功率，并提供命令行诊断功能。
 package main
 
 import (
@@ -27,8 +26,7 @@ func main() {
 	os.Exit(run(os.Args[1:]))
 }
 
-// run dispatches one parsed route and returns the exit code: 2 for an
-// invalid command line, as before.
+// run 分发已解析的命令路由并返回退出码；命令行无效时返回 2。
 func run(args []string) int {
 	route := cli.Parse(args)
 	if !route.Valid {
@@ -51,9 +49,8 @@ func run(args []string) int {
 	return 0
 }
 
-// runGUI starts the window, or brings back the one already running for
-// this installation. A plain start under an ordinary token asks for
-// elevation once; the elevated copy waits for this process's lock.
+// runGUI 启动主窗口，或唤醒当前安装实例已运行的窗口。
+// 普通权限下直接启动时请求一次管理员提权；提权后的新进程会等待当前进程释放实例锁。
 func runGUI(route cli.Route) int {
 	identity := winapp.Identity()
 	instance, ok, err := winapp.Acquire(identity, route.Handoff)
@@ -83,18 +80,17 @@ func runGUI(route cli.Route) int {
 	})
 }
 
-// selfTestFailed is the error of a failing self-test; its report is written.
+// selfTestFailed 表示自检未通过；失败报告已写入输出文件。
 type selfTestFailed struct{}
 
 func (selfTestFailed) Error() string { return "self-test failed" }
 
-// runCommand runs the preview, diagnostic and notice commands.
+// runCommand 执行预览、诊断和许可声明输出等命令行任务。
 func runCommand(route cli.Route) error {
 	switch route.Command {
 	case cli.SelfTest:
 		cases := append(selftest.Core(), gui.SelfTest()...)
-		// Only a release build carries the faces; the gate compiles without
-		// them, so this case is the one that keeps them in what ships.
+		// 仅发布构建会嵌入字体文件；常规校验在无嵌入字体时也能编译通过，因此由该项确保发布包内包含字体。
 		cases = append(cases, selftest.Case{Name: "MiSans faces are embedded and register", Pass: func() bool {
 			return fonts.Embedded() && fonts.Register() == nil
 		}})
@@ -125,9 +121,8 @@ func runCommand(route cli.Route) error {
 	return nil
 }
 
-// screenshot draws the window with live readings at dpi, and its size
-// beside it in path.txt. The second reading, a second after the first,
-// gives the counter sources their first figures.
+// screenshot 按指定 dpi 用实测读数渲染窗口并输出到 path，同时将窗口尺寸写入 path.txt。
+// 间隔一秒采集第二次读数，使能量计数器类数据源产出首个有效数值。
 func screenshot(path string, dpi int) error {
 	sources := sensors.New()
 	defer sources.Close()

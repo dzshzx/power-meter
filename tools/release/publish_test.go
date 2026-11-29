@@ -51,8 +51,7 @@ func TestReleaseVersion(t *testing.T) {
 	}
 }
 
-// fakeGH answers gh calls by the first answer whose key the joined
-// arguments start with, and records every call.
+// fakeGH 按参数前缀匹配预设返回值来响应 gh 调用，并记录全部调用历史。
 func fakeGH(t *testing.T, answers map[string]string) *[]string {
 	t.Helper()
 	var calls []string

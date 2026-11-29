@@ -11,7 +11,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// GUID_DEVICE_ENERGY_METER and the EMI IOCTLs of emi.h.
+// emi.h 中定义的 GUID_DEVICE_ENERGY_METER 与 EMI IOCTL 控制码。
 var guidDeviceEnergyMeter = windows.GUID{
 	Data1: 0x45BD8344, Data2: 0x7ED6, Data3: 0x49CF,
 	Data4: [8]byte{0xA4, 0x40, 0xC2, 0x76, 0xC9, 0x33, 0xB0, 0x53},
@@ -22,10 +22,10 @@ const (
 	ioctlEMIGetMetadataSize = 0x00224004
 	ioctlEMIGetMetadata     = 0x00224008
 	ioctlEMIGetMeasurement  = 0x0022400C
-	// emiMetadataMinimum is the shortest metadata worth parsing.
+	// emiMetadataMinimum 是可解析的最小元数据长度。
 	emiMetadataMinimum = 68
-	// emiMeasurementSize is one EMI_CHANNEL_MEASUREMENT_DATA:
-	// AbsoluteEnergy (8 bytes, picowatt-hours), AbsoluteTime (8, 100 ns).
+	// emiMeasurementSize 为单条 EMI_CHANNEL_MEASUREMENT_DATA 长度：
+	// AbsoluteEnergy（8 字节，皮瓦时）、AbsoluteTime（8 字节，100 纳秒）。
 	emiMeasurementSize = 16
 )
 
@@ -35,7 +35,7 @@ var (
 	procSetupDiGetDeviceInterfaceDetailW = modSetupAPI.NewProc("SetupDiGetDeviceInterfaceDetailW")
 )
 
-// spDeviceInterfaceData is SP_DEVICE_INTERFACE_DATA.
+// spDeviceInterfaceData 对应 Windows API 的 SP_DEVICE_INTERFACE_DATA 结构。
 type spDeviceInterfaceData struct {
 	size      uint32
 	classGUID windows.GUID
@@ -43,12 +43,11 @@ type spDeviceInterfaceData struct {
 	reserved  uintptr
 }
 
-// nativeEMI is the Energy Meter Interface through SetupAPI and
-// DeviceIoControl.
+// nativeEMI 通过 SetupAPI 与 DeviceIoControl 访问 Windows 能量计接口（EMI）。
 type nativeEMI struct{}
 
-// paths lists every present energy meter interface. Windows creates one per
-// meter, and the package channel need not be on the first.
+// paths 枚举当前在用的全部能量计设备路径。
+// Windows 为每个电表创建一个设备接口，封装功率通道不一定位于首个设备。
 func (nativeEMI) paths() ([]string, error) {
 	set, err := windows.SetupDiGetClassDevsEx(&guidDeviceEnergyMeter, "", 0,
 		windows.DIGCF_PRESENT|windows.DIGCF_DEVICEINTERFACE, 0, "")
@@ -82,9 +81,8 @@ func errnoValue(err error) uint32 {
 	return 0
 }
 
-// interfacePath reads SP_DEVICE_INTERFACE_DETAIL_DATA_W: a DWORD cbSize
-// (8 on 64-bit, 6 on 32-bit, the packed size of the fixed part) followed by
-// the NUL-terminated device path.
+// interfacePath 解析 SP_DEVICE_INTERFACE_DETAIL_DATA_W：
+// 起始为固定头大小 cbSize（64 位下为 8，32 位下为 6），其后为以 NUL 结尾的设备路径。
 func interfacePath(set windows.DevInfo, data *spDeviceInterfaceData) (string, bool) {
 	var required uint32
 	_, _, _ = procSetupDiGetDeviceInterfaceDetailW.Call(uintptr(set), uintptr(unsafe.Pointer(data)),
@@ -116,8 +114,7 @@ func openEMI(path string) (windows.Handle, error) {
 		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
 }
 
-// channels reads a device's channel names; a device that cannot be opened
-// has none.
+// channels 读取设备包含的通道名列表；无法打开设备时返回 nil。
 func (nativeEMI) channels(path string) ([]string, error) {
 	h, err := openEMI(path)
 	if err != nil {
@@ -153,7 +150,7 @@ func emiChannelNames(h windows.Handle, version uint16) ([]string, error) {
 	return parseChannelNames(version, metadata)
 }
 
-// measure reads one channel's absolute energy and time.
+// measure 读取指定通道的累计能量与时间戳。
 func (nativeEMI) measure(path string, channelCount, index int) (energy, at uint64, err error) {
 	h, err := openEMI(path)
 	if err != nil {

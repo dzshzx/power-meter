@@ -13,7 +13,7 @@ func TestSquircle(t *testing.T) {
 		radius float32
 	}{
 		{ui.Rect{X: 10, Y: 20, W: 300, H: 120}, 20},
-		{ui.Rect{X: 0, Y: 0, W: 40, H: 40}, 20}, // a circle's worth: no room to smooth
+		{ui.Rect{X: 0, Y: 0, W: 40, H: 40}, 20}, // 退化为正圆：无多余空间做平滑过渡
 		{ui.Rect{X: 0, Y: 0, W: 160, H: 30}, 15},
 	} {
 		var path ui.Path

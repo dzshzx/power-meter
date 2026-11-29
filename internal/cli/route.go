@@ -1,6 +1,5 @@
-// Package cli is the one parse of the command line and the startup
-// elevation decision. A valid route carries every argument its command needs,
-// already converted, so the dispatcher never re-reads the raw arguments.
+// Package cli 负责统一解析命令行参数并决定启动时的提权行为。
+// 有效的 Route 已将对应命令所需的全部参数转换完毕，分发逻辑无需再次读取原始参数。
 package cli
 
 import (
@@ -10,7 +9,7 @@ import (
 	"syscall"
 )
 
-// Commands. The GUI is the default; the others are spelled like options.
+// 命令列表。默认启动 GUI，其余命令采用选项形式。
 const (
 	GUI               = "gui"
 	RemoveAutostart   = "--remove-autostart"
@@ -22,35 +21,33 @@ const (
 	TrayPreview       = "--tray-preview"
 )
 
-// GUI markers: each starts the window and must stand alone.
+// GUI 启动标记：均用于启动窗口且必须单独传入。
 const (
 	NoElevate          = "--no-elevate"
 	ElevationAttempted = "--elevation-attempted"
 	Autostart          = "--autostart"
 )
 
-// Route is the parsed command line.
+// Route 表示解析后的命令行路由。
 type Route struct {
 	Command string
 	Valid   bool
-	// SuppressElevation: a GUI marker was given, so the window does not ask
-	// for elevation itself.
+	// SuppressElevation 表示传入了 GUI 启动标记，窗口启动时不再自行请求提权。
 	SuppressElevation bool
-	// StartHidden: the logon task's launch, straight into the tray.
+	// StartHidden 表示由登录自启任务触发，启动后直接隐藏到托盘。
 	StartHidden bool
-	// Handoff: this process was started by the elevation request.
+	// Handoff 表示当前进程由提权请求拉起。
 	Handoff bool
-	// Path is the output file of the CLI commands that write one.
+	// Path 是需要写入文件的 CLI 命令所使用的输出路径。
 	Path    string
 	Seconds int
-	// DPI is the screenshot's DPI; 0 means the primary display's.
+	// DPI 是截图使用的 DPI；0 表示使用主显示器 DPI。
 	DPI             int
 	TrayGlyph       string
 	TrayDischarging bool
 }
 
-// argument parses the positional arguments of one command; ok false makes
-// the route invalid.
+// argument 解析单个命令的位置参数；返回 false 时路由无效。
 type argument func(r *Route, values []string) bool
 
 var commands = map[string]argument{
@@ -63,9 +60,8 @@ var commands = map[string]argument{
 	TrayPreview:       trayPreview,
 }
 
-// Parse reads the command line without the program name. Command names are
-// case-insensitive; there is no help, version, response file or directive,
-// and anything unknown is invalid.
+// Parse 解析不含程序名的命令行参数。命令名不区分大小写；
+// 不支持帮助、版本、响应文件或指令，任何未知参数均视为无效。
 func Parse(args []string) Route {
 	r := Route{Command: GUI, Seconds: 5}
 	if len(args) == 0 {
@@ -105,8 +101,7 @@ func probe(r *Route, values []string) bool { return pathAndInteger(r, values, 1,
 
 func screenshot(r *Route, values []string) bool { return pathAndInteger(r, values, 96, 768, &r.DPI) }
 
-// pathAndInteger parses an output path and an optional integer in [lo, hi]
-// into n.
+// pathAndInteger 解析输出路径及 [lo, hi] 范围内的可选整数并写入 n。
 func pathAndInteger(r *Route, values []string, lo, hi int, n *int) bool {
 	if len(values) < 1 || len(values) > 2 || !setPath(r, values[0]) {
 		return false
@@ -139,14 +134,13 @@ func integer(text string, lo, hi int) (int, bool) {
 	return n, err == nil && n >= lo && n <= hi
 }
 
-// ElevationResult says whether an elevated copy took over, and otherwise
-// why this process runs without elevation.
+// ElevationResult 表示提权后的新实例是否已接管运行；若未接管，则附带继续普通模式的原因。
 type ElevationResult struct {
 	Started bool
 	Message string
 }
 
-// Elevation notices: Chinese source strings, translated where shown.
+// 提权状态提示：以中文为源文案，展示时按界面语言翻译。
 const (
 	MessageAdmin     = "管理员模式"
 	MessageOrdinary  = "普通模式：平台功率可能需要管理员权限。"
@@ -155,9 +149,8 @@ const (
 	MessageFailed    = "管理员启动失败，继续普通模式："
 )
 
-// Decide asks for elevation once, for a plain GUI start under an ordinary
-// token. Every other route, and an elevated process, runs as it is; launch is
-// the only OS call, so tests never display UAC.
+// Decide 在普通权限下直接启动 GUI 时请求一次提权；其余路由或已提权进程均按现状运行。
+// launch 是唯一的系统调用入口，便于测试在不弹出 UAC 的情况下验证逻辑。
 func Decide(r Route, elevated bool, launch func() ElevationResult) ElevationResult {
 	if !r.Valid || r.Command != GUI || elevated || r.SuppressElevation {
 		if elevated {
@@ -168,11 +161,10 @@ func Decide(r Route, elevated bool, launch func() ElevationResult) ElevationResu
 	return launch()
 }
 
-// errCancelled is ERROR_CANCELLED: the user declined the UAC prompt.
+// errCancelled 对应 ERROR_CANCELLED，表示用户取消了 UAC 授权提示。
 const errCancelled = syscall.Errno(1223)
 
-// Launch runs the elevation request and turns its outcome into a result;
-// cancelling or failing keeps the ordinary window with the reason.
+// Launch 执行提权请求并将其结果转换为 ElevationResult；取消或失败时保留普通模式窗口并给出原因。
 func Launch(start func() (bool, error)) ElevationResult {
 	started, err := start()
 	switch {

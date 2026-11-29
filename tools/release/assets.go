@@ -29,12 +29,12 @@ const (
 func portableAsset(version string) string  { return "PowerMeter-v" + version + "-windows.exe" }
 func installerAsset(version string) string { return "PowerMeter-v" + version + "-windows-setup.exe" }
 
-// builtInstaller is the installer mygo writes into its build output.
+// builtInstaller 返回 mygo 在构建输出目录中生成的安装程序路径。
 func builtInstaller(build, version string) string {
 	return filepath.Join(build, "power-meter-setup-"+version+"-amd64.exe")
 }
 
-// releaseAssets are the published files: each asset and its .sha256.
+// releaseAssets 返回所有待发布的文件名：每个构建产物及其对应的 .sha256 文件。
 func releaseAssets(version string) []string {
 	var names []string
 	for _, a := range []string{portableAsset(version), installerAsset(version), noticesAsset, sourceBundle} {
@@ -44,9 +44,8 @@ func releaseAssets(version string) []string {
 	return names
 }
 
-// runPackage turns a mygo build into the release assets: the portable
-// executable, the installer, the notices it exports and the PawnIO source
-// bundle, each with a checksum file, in an otherwise empty directory.
+// runPackage 将 mygo 构建产物整理为发布资产：便携版可执行文件、安装程序、
+// 导出的第三方许可声明以及 PawnIO 源码包，连同各自校验和文件一起写入空目录。
 func runPackage(args []string) error {
 	fs := flag.NewFlagSet("package", flag.ContinueOnError)
 	version := fs.String("version", "", "release version X.Y.Z")
@@ -87,8 +86,8 @@ func runPackage(args []string) error {
 	return checkAssets(*out, *version)
 }
 
-// checkAssets checks that dir holds exactly the release assets, that every
-// checksum file matches, and that the source bundle is the pinned one.
+// checkAssets 校验 dir 中是否恰好包含全部发布资产、所有校验和文件是否匹配，
+// 以及源码包是否与指定的固定版本一致。
 func checkAssets(dir, version string) error {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -120,7 +119,7 @@ func checkAssets(dir, version string) error {
 	return nil
 }
 
-// pinnedSourceHash reads the source bundle's SHA-256 from NOTICE.md.
+// pinnedSourceHash 从 NOTICE.md 读取指定的源码包 SHA-256 校验值。
 func pinnedSourceHash() (string, error) {
 	notice, err := os.ReadFile(filepath.Join(repoRoot(), "third_party", "NOTICE.md"))
 	if err != nil {
@@ -133,8 +132,7 @@ func pinnedSourceHash() (string, error) {
 	return string(m[1]), nil
 }
 
-// writeChecksum writes "<sha256>  <name>" beside the file, as sha256sum
-// prints it.
+// writeChecksum 在文件旁写入与 sha256sum 输出格式一致的 "<sha256>  <name>" 校验文件。
 func writeChecksum(path string) error {
 	sum, err := fileHash(path)
 	if err != nil {
@@ -193,7 +191,7 @@ func emptyDir(dir string) error {
 	return nil
 }
 
-// repoRoot is the checkout: the tool runs with go run from it.
+// repoRoot 返回代码仓库根目录（工具通过 go run 在仓内运行）。
 func repoRoot() string {
 	dir, _ := os.Getwd()
 	for d := dir; ; d = filepath.Dir(d) {
@@ -206,14 +204,13 @@ func repoRoot() string {
 	}
 }
 
-// run runs the program and fails on a non-zero exit or after commandWait.
+// run 运行指定程序，并在退出码非零或超过 commandWait 时返回错误。
 func run(name string, args ...string) error {
 	_, err := runCode(name, args...)
 	return err
 }
 
-// runCode runs the program and returns its exit code; err reports a start
-// failure, a timeout or a non-zero exit.
+// runCode 运行指定程序并返回其退出码；启动失败、超时或退出码非零时同时返回 err。
 func runCode(name string, args ...string) (int, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), commandWait)
 	defer cancel()

@@ -9,16 +9,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Autostart is the settings switch: whether startup is on, whether the
-// switch can change it now, and why not.
+// Autostart 表示设置中的开机自启开关状态：是否开启、当前是否允许修改，以及禁用时的原因提示。
 type Autostart struct {
 	Checked bool
 	Enabled bool
 	Tooltip string
 }
 
-// Actions are the window's requests. The app carries them out and updates
-// the model; a nil action is ignored.
+// Actions 定义窗口向外部发出的操作回调。app 负责执行并更新模型；nil 回调会被忽略。
 type Actions struct {
 	SetMode      func(meter.Mode)
 	SetPinned    func(bool)
@@ -29,31 +27,27 @@ type Actions struct {
 	Elevate      func()
 }
 
-// Model is what the window shows: the meter's view and the app's state
-// around it.
+// Model 表示窗口渲染所需的完整数据，包括功率计视图与周边应用状态。
 type Model struct {
 	View     *meter.View
 	Mode     meter.Mode
 	Pinned   bool
 	Elevated bool
-	// Language is the saved preference: i18n.System, Chinese or English.
+	// Language 为已保存的语言偏好：i18n.System、Chinese 或 English。
 	Language  string
 	Autostart Autostart
-	// ElevationNotice says why the window runs without elevation, and
-	// StartupNotice reports on logon startup; empty when there is nothing
-	// to say. Both show above the view's diagnostics.
+	// ElevationNotice 说明窗口为何未以管理员权限运行；StartupNotice 报告开机自启状态。
+	// 无内容时为空字符串；两者均显示在视图诊断信息之前。
 	ElevationNotice string
 	StartupNotice   string
-	// StartupConfirmed: StartupNotice confirms a startup change that took
-	// effect, rather than reporting a problem.
+	// StartupConfirmed 为 true 时，StartupNotice 表示自启更改已生效的确认提示，而非报错。
 	StartupConfirmed bool
 	Actions          Actions
-	// SettingsOpen shows the settings popover.
+	// SettingsOpen 控制设置浮层的显示与隐藏。
 	SettingsOpen bool
 }
 
-// notice is the text of the notice card, one line per message; empty hides
-// the card.
+// notice 汇总提示卡片的展示文本，每条消息占一行；返回空字符串时隐藏卡片。
 func (m *Model) notice() string {
 	var lines []string
 	for _, line := range append([]string{m.ElevationNotice, m.StartupNotice}, m.View.Diagnostics...) {
@@ -64,40 +58,37 @@ func (m *Model) notice() string {
 	return strings.Join(lines, "\n")
 }
 
-// confirmsOnly: the notice card holds nothing but the confirmation of a
-// startup change, so it shows no warning.
+// confirmsOnly 判断提示卡片是否仅包含开机自启生效确认（此时不显示警告图标）。
 func (m *Model) confirmsOnly() bool {
 	return m.StartupConfirmed && m.ElevationNotice == "" && len(m.View.Diagnostics) == 0
 }
 
-// offersElevation: restarting as administrator would help, and this window
-// is not elevated.
+// offersElevation 判断当前是否未提权且提权有助于获取平台功率等指标。
 func (m *Model) offersElevation() bool {
 	return !m.Elevated && (m.View.ElevationHelps || m.ElevationNotice != "")
 }
 
-// Fixed section heights: the window is sized from them and from which
-// lines fit side by side (heroLayout), not measured after layout.
+// 固定区块高度：窗口高度由各固定区块与行间并排测算结果（heroLayout）直接算出，
+// 不依赖布局完成后的二次测量。
 const (
-	noticeHeight       = 58 // two lines of text
+	noticeHeight       = 58 // 两行提示文本的高度
 	noticeActionHeight = 24
 	rowsCount          = 3
 	stateHeight        = 20
-	stateGap           = 16 // between the supply state and the battery's figures
+	stateGap           = 16 // 供电状态与电池参数之间的最小间距
 	statsHeight        = 20
-	statsGap           = 8 // between the trend's time labels and the statistics
+	statsGap           = 8 // 趋势图时间轴标签与统计行之间的间距
 )
 
-// heroLayout says which pairs of lines in the hero group fit side by side
-// at the group's width; English text is longer.
+// heroLayout 记录主卡片内两对信息在当前卡片宽度下是否能并排显示（英文文案通常更长）。
 type heroLayout struct {
-	// stackBattery puts the battery's figures under the supply state.
+	// stackBattery 为 true 时将电池参数换到供电状态下方显示。
 	stackBattery bool
-	// stackStats puts each statistic's figure under its caption.
+	// stackStats 为 true 时将统计数值换到各自标题下方显示。
 	stackStats bool
 }
 
-// heroWidth is the width inside the hero group.
+// heroWidth 为主卡片内部可用宽度。
 const heroWidth = panelWidth - 2*inset - 2*groupPadding
 
 func layoutFor(v *meter.View) heroLayout {
@@ -116,7 +107,7 @@ func layoutFor(v *meter.View) heroLayout {
 	}
 }
 
-// textWidth is the width of s on one line.
+// textWidth 计算单行文本 s 在指定字体与字号下的排版宽度。
 func textWidth(s, family string, size float32) float32 {
 	var w float32
 	for _, g := range ui.Shape(s, ui.Font{Family: family, Size: size, Features: tabular}) {
@@ -129,10 +120,10 @@ func batteryLine(v *meter.View) string {
 	return strings.Join([]string{v.Voltage, v.Current, v.Percentage}, " · ")
 }
 
-// heroHeight is the hero group's height for v.
+// heroHeight 计算视图 v 对应的主卡片高度。
 func heroHeight(v *meter.View) int {
 	l := layoutFor(v)
-	const headline = 51 // headSize at a line height of 1.15
+	const headline = 51 // headSize 按 1.15 倍行高折算的高度
 	h := 16 + 24 + 8 + headline + 4 + stateHeight + 14 + chartHeight + 10 + statsGap + statsHeight + 16
 	if l.stackBattery {
 		h += 18
@@ -143,7 +134,7 @@ func heroHeight(v *meter.View) int {
 	return h
 }
 
-// panelHeight is the panel's height for m: the notice group adds to it.
+// panelHeight 计算模型 m 对应的主面板高度（含条件显示的提示卡片）。
 func panelHeight(m *Model) int {
 	h := titleBar + heroHeight(m.View) + inset + rowsCount*rowHeight + footerHeight
 	if m.notice() != "" {
@@ -155,23 +146,20 @@ func panelHeight(m *Model) int {
 	return h
 }
 
-// Height is the window's content height for m: the panel and the room for
-// its shadow.
+// Height 返回模型 m 对应的窗口内容高度（主面板高度加上下阴影预留空间）。
 func Height(m *Model) int { return shadowTop + panelHeight(m) + shadowBottom }
 
-// Width is the window's content width: the panel and the room for its
-// shadow.
+// Width 为窗口内容宽度（主面板宽度加左右阴影预留空间）。
 const Width = shadowSide + panelWidth + shadowSide
 
-// Panel is the panel's rectangle in the window, in DIPs: the part that
-// takes the mouse. The rest is the shadow, which lets clicks through.
+// Panel 返回主面板在窗口内的矩形区域（单位 DIP），即响应鼠标事件的区域；
+// 其余阴影区域允许点击穿透。
 func Panel(m *Model) (x, y, w, h int) {
 	return shadowSide, shadowTop, panelWidth, panelHeight(m)
 }
 
-// Build builds the window for m; the app gives it to mygo as the window's
-// view. The window is transparent: the panel draws its own continuous
-// corners, outline and shadow.
+// Build 根据模型 m 构建窗口视图树供 mygo 渲染。窗口背景透明，由主面板自行绘制
+// 连续圆角、细边线与阴影。
 func Build(c *ui.Context, m *Model) {
 	ensureFonts()
 	p := paletteFor(c.Theme().Dark)
@@ -196,8 +184,7 @@ func Build(c *ui.Context, m *Model) {
 	})
 }
 
-// panelShape draws the panel: its shadow, its surface and a hairline
-// outline, all with continuous corners.
+// panelShape 绘制主面板：带连续圆角的阴影、底色与细边线。
 func panelShape(p *palette) func(*ui.Painter, ui.Rect) {
 	return func(pt *ui.Painter, r ui.Rect) {
 		pt.Shadow(r, panelRadius, 0, 8, 22, 0, p.shadow)
@@ -223,8 +210,8 @@ func titleBarView(c *ui.Context, p *palette, m *Model) {
 	})
 }
 
-// tabs choose the headline's boundary: ColorOS page tabs, the chosen one
-// in ink and the other quieter, in the same face.
+// tabs 绘制顶部口径切换标签（ColorOS 页面标签风格）：当前选中项用主文本色，
+// 未选中项采用更淡的字体颜色，两者共用同一字重。
 func tabs(c *ui.Context, p *palette, m *Model) {
 	selected := int(m.Mode)
 	parts := ui.SegmentedBase(c.Key("mode"), &selected, 2)
@@ -248,9 +235,8 @@ func tabs(c *ui.Context, p *palette, m *Model) {
 	}
 }
 
-// hero is the first group: the boundary tabs and what the headline
-// measures, the headline, the supply state beside the battery's figures,
-// the trend and its statistics.
+// hero 构建顶部主卡片：口径标签与当前功率边界说明、主读数、供电状态与电池参数、
+// 30 分钟趋势图及其均值/峰值统计。
 func hero(c *ui.Context, p *palette, m *Model) {
 	v := m.View
 	l := layoutFor(v)
@@ -289,8 +275,7 @@ func hero(c *ui.Context, p *palette, m *Model) {
 	})
 }
 
-// supply is the supply state: its glyph and words, quiet; red only for a
-// sensor error.
+// supply 绘制供电状态图标与文字：平时采用次级灰，仅传感器异常时显示红色。
 func supply(c *ui.Context, p *palette, v *meter.View) {
 	color := p.ink2
 	if v.Accent == power.AccentError {
@@ -304,8 +289,7 @@ func supply(c *ui.Context, p *palette, v *meter.View) {
 	})
 }
 
-// statistic is a caption and its figure, half the group's width: on one
-// baseline, or the figure under the caption where they do not fit.
+// statistic 绘制占半宽的统计项（标题与数值）：放得下时同行基线对齐，否则上下堆叠。
 func statistic(c *ui.Context, p *palette, caption, value string, tone meter.Tone, tooltip string, stacked bool) {
 	var box ui.Element
 	if stacked {
@@ -319,7 +303,7 @@ func statistic(c *ui.Context, p *palette, caption, value string, tone meter.Tone
 	})
 }
 
-// rows lists the supporting figures, without the one the headline shows.
+// rows 列出其余三项辅助功率读数，自动隐藏顶部主读数当前展示的那一项。
 func rows(c *ui.Context, p *palette, m *Model) {
 	v := m.View
 	names := [4]string{i18n.Get("电池端净功率"), i18n.Get("CPU 包功率"), i18n.Get("平台功率"), v.WholeCaption}
@@ -347,8 +331,7 @@ func rows(c *ui.Context, p *palette, m *Model) {
 	})
 }
 
-// notice is COUI's tips card: why a reading or a setting is missing, and
-// the restart that would help.
+// notice 绘制 COUI 风格提示卡片：说明缺失读数或自启受限的原因，并在有帮助时提供提权重启按钮。
 func notice(c *ui.Context, p *palette, m *Model, text string) {
 	h := float32(noticeHeight)
 	if m.offersElevation() {

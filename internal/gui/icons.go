@@ -29,8 +29,7 @@ var (
 	iconCache = map[string]*ui.SVG{}
 )
 
-// icon parses a Lucide body drawn with the given stroke width; the colour
-// comes from the element's text colour.
+// icon 按指定描边宽度解析 Lucide 图标正文，颜色继承自所在元素的文本色。
 func icon(body string, strokeWidth float64) *ui.SVG {
 	key := strconv.FormatFloat(strokeWidth, 'f', -1, 64) + "|" + body
 	iconMu.Lock()

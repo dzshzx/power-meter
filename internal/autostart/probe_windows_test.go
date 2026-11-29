@@ -16,9 +16,8 @@ import (
 	"github.com/dzshzx/power-meter/internal/winapp"
 )
 
-// A copy of this test binary stands in for the app: the live tests install
-// it as the protected copy and run it as an installation. TestMain then
-// acts on the app's own command line instead of running tests.
+// 该测试二进制的副本用于替代真实应用：集成测试将其安装为受保护副本并作为独立安装运行。
+// TestMain 据此处理应用自身的命令行参数，而非执行测试套件。
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 {
 		if code, ok := runProbe(os.Args[1], os.Args[2:]); ok {
@@ -46,11 +45,9 @@ func runProbe(command string, args []string) (int, bool) {
 	return 0, false
 }
 
-// probeInstance is the GUI route: one instance per installation; a manual
-// launch restores the running one, a duplicate logon launch exits quietly.
-// The running instance reports in probe-<pid>.txt beside its installation,
-// records each restore request in restored-<pid>.txt, and stays until a
-// file named stop appears there (or two minutes pass).
+// probeInstance 模拟 GUI 启动路径：每份安装保持单实例；手动启动时唤醒已运行实例，
+// 重复的登录自启则静默退出。运行中的实例会在安装目录旁写入 probe-<pid>.txt 上报状态，
+// 将每次唤醒请求记录到 restored-<pid>.txt，并保持运行直到目录中出现 stop 文件（或超时两分钟）。
 func probeInstance(mode string) int {
 	identity := winapp.Identity()
 	dir, _ := winapp.SplitPath(identity)
@@ -85,8 +82,7 @@ func probeInstance(mode string) int {
 	return 0
 }
 
-// probeEnable turns startup on from the window's switch, confirming any
-// replacement, and exits 0 when the switch then reads on.
+// probeEnable 模拟从窗口开关开启自启，对替换提示一律确认，并在开关状态变为开启时退出码返回 0。
 func probeEnable() int {
 	notice, _ := Change(true, func(title, question string) bool {
 		fmt.Printf("confirm: %s | %s\n", title, strings.ReplaceAll(question, "\n", " "))
@@ -99,7 +95,7 @@ func probeEnable() int {
 	return 0
 }
 
-// probeStatus prints the switch and exits 1 when it is on.
+// probeStatus 打印开关状态，处于开启状态时退出码返回 1。
 func probeStatus() int {
 	s := ReadStatus()
 	fmt.Printf("on=%t\nnotice=%s\ntooltip=%s\n", s.On, s.Notice, s.Tooltip)
@@ -109,11 +105,10 @@ func probeStatus() int {
 	return 0
 }
 
-// probeAttack runs under the ordinary token after an elevated run enabled
-// startup for this user: every write to the protected copy, its folder, its
-// ACL and the task's action must be denied, while replacing the
-// installation given as the first argument (with the second) succeeds. It
-// prints one line per attempt and exits 0 only when all of that holds.
+// probeAttack 在提权运行已为当前用户启用自启后，以普通令牌运行：
+// 对受保护副本、其所在目录、ACL 以及任务动作的所有写入均须被拒绝，
+// 而将首个参数指定的安装替换为第二个参数指定的文件应能成功。
+// 每项尝试输出一行结果，仅当上述条件全部满足时退出码返回 0。
 func probeAttack(args []string) int {
 	if winapp.IsElevated() || len(args) != 2 {
 		fmt.Println("needs the ordinary token, the installation and its replacement")
@@ -198,8 +193,7 @@ func grantSelf(path string) error {
 	return windows.SetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION, nil, nil, acl, nil)
 }
 
-// rewriteAction re-registers the task with another program as its action,
-// as an ordinary process would try to.
+// rewriteAction 模拟普通进程尝试把任务动作改写为其他程序并重新注册任务。
 func rewriteAction(taskName string) error {
 	sid, err := winapp.UserSID()
 	if err != nil {

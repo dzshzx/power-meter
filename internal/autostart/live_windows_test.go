@@ -18,9 +18,8 @@ import (
 	"github.com/dzshzx/power-meter/internal/winapp"
 )
 
-// live skips a test that writes system state (scheduled tasks, Program
-// Files) unless POWERMETER_LIVE=1, and requires an elevated token: these
-// tests never raise UAC.
+// live 在未设置 POWERMETER_LIVE=1 时跳过会修改系统状态（计划任务、Program Files）
+// 的测试，并要求处于管理员提权状态：此类测试从不触发 UAC 弹窗。
 func live(t *testing.T) {
 	t.Helper()
 	if os.Getenv("POWERMETER_LIVE") != "1" {
@@ -59,8 +58,7 @@ func TestProtectedRootMustBeBelowProgramFiles(t *testing.T) {
 	}
 }
 
-// The scheduler may store the user as DOMAIN\user; the real account lookup
-// maps it back to this user's SID.
+// 任务计划程序可能以 DOMAIN\user 形式保存用户；真实账号查询会将其映射回当前用户的 SID。
 func TestAccountNamesNormalizeToTheCurrentUser(t *testing.T) {
 	sid := currentSID(t)
 	user, err := windows.StringToSid(sid)
@@ -88,9 +86,8 @@ func TestAccountNamesNormalizeToTheCurrentUser(t *testing.T) {
 	}
 }
 
-// fixture is an isolated installation set: copies of this test binary in a
-// temporary folder, a protected root of their own below Program Files and a
-// task name of their own, so the real startup is never touched.
+// fixture 表示一组相互隔离的安装环境：位于临时目录中的测试二进制副本、
+// 位于 Program Files 下的独立受保护根目录以及独立任务名，避免影响真实自启配置。
 type fixture struct {
 	t        *testing.T
 	sid      string
@@ -99,7 +96,7 @@ type fixture struct {
 	task     string
 	parent   string
 	root     string
-	exe      string // the shared protected copy
+	exe      string // 共用的受保护副本
 	a, b, c  *manager
 	pathA    string
 	pathB    string
@@ -225,8 +222,7 @@ func check(t *testing.T, ok bool, format string, args ...any) {
 	}
 }
 
-// TestLiveIntegration registers, reads, replaces and removes real tasks and
-// protected copies under isolated names.
+// TestLiveIntegration 使用隔离名称注册、读取、替换并移除真实计划任务与受保护副本。
 func TestLiveIntegration(t *testing.T) {
 	live(t)
 	f := newFixture(t)
@@ -273,9 +269,9 @@ func (f *fixture) enableRegistersTheProtectedShape() {
 	}
 }
 
-// checkTaskSecurity: a protected DACL in which SYSTEM and Administrators
-// have full control and the user may only read, run (GR GX, stored as
-// 0x1200a9) and delete (SD, 0x10000); no ACE the scheduler adds itself.
+// checkTaskSecurity 验证任务具备受保护的 DACL：SYSTEM 与 Administrators 拥有
+// 完全控制权，普通用户仅可读取、运行（GR GX，存储为 0x1200a9）与删除（SD，0x10000），
+// 且不包含任务计划程序自动附加的 ACE。
 func (f *fixture) checkTaskSecurity() {
 	var sddl string
 	err := withScheduler(func(s *scheduler) error {
@@ -295,9 +291,8 @@ func (f *fixture) checkTaskSecurity() {
 		"task ACL lets the user only read, run and delete: %s", sddl)
 }
 
-// sameAccount reports whether an SDDL trustee is the account sid names.
-// SDDL writes some accounts by an abbreviation, such as LA for the built-in
-// Administrator a CI runner signs in as.
+// sameAccount 判断 SDDL 受托人是否对应 sid 所指的账号。
+// SDDL 对部分内置账号会使用缩写，例如 CI 运行环境登录使用的内置 Administrator 缩写为 LA。
 func sameAccount(trustee, sid string) bool {
 	a, err := windows.StringToSid(trustee)
 	if err != nil {
@@ -307,8 +302,8 @@ func sameAccount(trustee, sid string) bool {
 	return err == nil && a.Equals(b)
 }
 
-// checkProtected: owned by Administrators, protected DACL, writable only by
-// SYSTEM and Administrators.
+// checkProtected 检查目标由 Administrators 拥有、具备受保护的 DACL，
+// 且仅允许 SYSTEM 与 Administrators 写入。
 func checkProtected(t *testing.T, path string, folder bool) {
 	t.Helper()
 	sd, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
@@ -335,8 +330,7 @@ func checkProtected(t *testing.T, path string, folder bool) {
 	check(t, strings.Contains(text, ";0x1200a9;;;BU)"), "%s lets Users read and execute: %s", path, text)
 }
 
-// grantsWrite reports whether SDDL rights include writing, deleting or
-// changing the security of a file.
+// grantsWrite 判断 SDDL 权限字符串是否包含写入、删除或修改文件安全描述符的权限。
 func grantsWrite(rights string) bool {
 	if mask, err := strconv.ParseUint(strings.TrimPrefix(rights, "0x"), 16, 32); strings.HasPrefix(rights, "0x") && err == nil {
 		const writes = 0x2 | 0x4 | 0x10 | 0x40 | 0x100 | 0x10000 | 0x40000 | 0x80000 | 0x10000000 | 0x40000000
@@ -372,8 +366,8 @@ func (f *fixture) replacementNeedsConfirmation(absent state) {
 	check(t, !f.read(f.b).exists && !exists(f.exe), "own task and protected copy deletion reads back absent")
 }
 
-// A protected copy of another installation without a task of this name
-// (another program's task may run it) is not overwritten silently.
+// 若不存在同名任务，但存在属于另一份安装的受保护副本（可能正由其他程序的任务运行），
+// 也不得静默覆盖。
 func (f *fixture) anotherInstallationsCopyNeedsConfirmation() {
 	t := f.t
 	f.enable(f.a)
@@ -393,9 +387,8 @@ func (f *fixture) anotherInstallationsCopyNeedsConfirmation() {
 	check(t, err == nil && r == syncCurrent && !exists(f.exe), "A removes its unused copy: %d %v", r, err)
 }
 
-// A same-name task in a shape this program never registers is left alone:
-// reading reports it, enabling refuses, and disabling still removes this
-// installation's copy and reports the kept task (exit code 6).
+// 结构不属于本程序的同名任务会原样保留：读取时报告异常，启用时拒绝覆盖，
+// 关闭时仍会清理当前安装的副本并报告保留了外部任务（退出码 6）。
 func (f *fixture) foreignTaskIsLeftAlone(absent state) {
 	t := f.t
 	f.enable(f.a)
@@ -432,8 +425,7 @@ func (f *fixture) driftIsRepaired() {
 	check(t, f.read(f.a).enabled, "re-enable repairs drift and reads back enabled")
 }
 
-// files waits until pattern matches want files in the folder of copy A
-// and returns their contents by name.
+// files 等待 copy A 所在目录中匹配 pattern 的文件数量达到 want，并返回按文件名索引的内容。
 func (f *fixture) files(pattern string, want int) map[string]string {
 	f.t.Helper()
 	dir := filepath.Dir(f.pathA)
@@ -453,7 +445,7 @@ func (f *fixture) files(pattern string, want int) map[string]string {
 	return nil
 }
 
-// probes waits for the instance reports.
+// probes 等待实例上报文件生成。
 func (f *fixture) probes(want int) map[string]string { return f.files("probe-*.txt", want) }
 
 func (f *fixture) resetProbes() {
@@ -477,8 +469,7 @@ func (f *fixture) runTask() {
 	}
 }
 
-// Replacing the user-writable executable, as any ordinary process can,
-// leaves the elevated scheduler launch on the unchanged protected copy.
+// 即便普通进程替换了用户可写目录中的可执行文件，提权后的任务计划程序启动的仍是未改动的受保护副本。
 func (f *fixture) schedulerRunsTheProtectedCopy() {
 	t := f.t
 	f.resetProbes()
@@ -506,8 +497,7 @@ func (f *fixture) schedulerRunsTheProtectedCopy() {
 	f.resetProbes()
 }
 
-// The elevated copy started by the elevation request waits for the
-// process that started it, and the scheduler does not add a second one.
+// 由提权请求启动的提权副本会等待发起它的进程释放锁，且任务计划程序不会额外启动第二个实例。
 func (f *fixture) handoffWaitsForTheLock() {
 	t := f.t
 	lease, ok, err := winapp.Acquire(f.pathA, false)

@@ -15,7 +15,7 @@ const (
 
 func protectedExe(sid string) string { return testRoot + `\` + sid + `\PowerMeter.exe` }
 
-// registered is the XML of a task in the registered shape, after edit.
+// registered 生成按注册格式序列化的任务 XML，可通过 edit 对结构做修改。
 func registered(t *testing.T, target string, edit func(*taskDefinition)) string {
 	t.Helper()
 	d := definition(target, testSID)
@@ -29,8 +29,7 @@ func registered(t *testing.T, target string, edit func(*taskDefinition)) string 
 	return text
 }
 
-// inspect reads a task as if this user's protected copy was taken from
-// identity.
+// inspect 按当前用户的受保护副本源自 identity 的前提解析任务 XML。
 func inspect(t *testing.T, text, identity string) state {
 	t.Helper()
 	s, err := inspectTask(text, identity, testSID, protectedExe(testSID), identity, nil)
@@ -66,7 +65,7 @@ func TestRegisteredShapeRoundtrips(t *testing.T) {
 	}
 }
 
-// The XML special characters in a path survive the round trip.
+// 路径中的 XML 特殊字符在往返序列化后保持正确转义与还原。
 func TestEscapedPathsRoundtrip(t *testing.T) {
 	path := `C:\A & <B> "C" 'D'\测试\PowerMeter.exe`
 	text := registered(t, path, nil)
@@ -78,7 +77,7 @@ func TestEscapedPathsRoundtrip(t *testing.T) {
 	}
 }
 
-// What the scheduler stores is UTF-16 text declared as such.
+// 任务计划程序导出的文本头部声明为 UTF-16 编码。
 func TestSchedulerDeclarationIsRead(t *testing.T) {
 	text := `<?xml version="1.0" encoding="UTF-16"?>` + "\r\n" + registered(t, protectedExe(testSID), nil)
 	if s := inspect(t, text, installedPath); !s.enabled {
@@ -107,8 +106,7 @@ func TestDisabledTaskReadsDisabled(t *testing.T) {
 	}
 }
 
-// Each shape this program never registers is a foreign task (a distinct
-// error, so removal can leave it and still finish).
+// 任何非本程序注册格式的任务都视为外部任务（返回独立错误类型，以便移除自启时保留它并正常结束）。
 func TestForeignShapeIsNeverAdopted(t *testing.T) {
 	edits := map[string]func(*taskDefinition){
 		"source":       func(d *taskDefinition) { d.RegistrationInfo.Source = "someone-else" },
@@ -167,7 +165,7 @@ func TestChangedPolicyNeedsRepair(t *testing.T) {
 		"trigger":       func(d *taskDefinition) { d.Triggers.Logon[0].Enabled = ptr(false) },
 		"no trigger":    func(d *taskDefinition) { d.Triggers.Logon = nil },
 		"any user":      func(d *taskDefinition) { d.Triggers.Logon[0].UserID = nil },
-		// Missing elements take the schema defaults.
+		// 缺失元素采用架构默认值。
 		"default battery start": func(d *taskDefinition) { d.Settings.DisallowStartIfOnBatteries = nil },
 		"default battery stop":  func(d *taskDefinition) { d.Settings.StopIfGoingOnBatteries = nil },
 		"default time limit":    func(d *taskDefinition) { d.Settings.ExecutionTimeLimit = nil },

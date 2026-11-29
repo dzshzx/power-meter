@@ -22,7 +22,7 @@ func TestSetVersion(t *testing.T) {
 	if want := "{\n  \"name\": \"PowerMeter\",\n  \"version\": \"1.6.0\",\n  \"license\": \"MIT\"\n}\n"; string(got) != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
-	// The placeholder is gone now: a second run fails instead of stamping twice.
+	// 占位版本号已被替换：再次运行必须报错，避免重复写入。
 	if err := setVersion(path, "1.6.1"); err == nil || !strings.Contains(err.Error(), "found 0") {
 		t.Fatalf("second run: %v", err)
 	}
@@ -34,8 +34,7 @@ func TestSetVersion(t *testing.T) {
 	}
 }
 
-// The repository's own mygo.json carries the placeholder the release
-// workflow replaces.
+// 仓库中的 mygo.json 须包含供发版工作流替换的占位版本号。
 func TestRepositoryPlaceholder(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(repoRoot(), "mygo.json"))
 	if err != nil {

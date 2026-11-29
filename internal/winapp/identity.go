@@ -7,18 +7,16 @@ import (
 	"strings"
 )
 
-// The protected logon copy is <root>\<SID>\PowerMeter.exe, with source.txt
-// beside it naming the installation it was copied from.
+// 受保护的自启副本位于 <root>\<SID>\PowerMeter.exe，同目录下通过 source.txt 记录来源安装路径。
 const (
 	ExecutableName = "PowerMeter.exe"
 	SourceName     = "source.txt"
 )
 
-// IdentityFor is the installation the image at path represents: the image
-// itself, or for a protected copy the installation recorded in its
-// source.txt. Launching that installation then restores the running logon
-// instance instead of starting a second one. It only names instances;
-// callers still refuse to copy whenever image and identity differ.
+// IdentityFor 返回 image 路径所代表的安装标识：普通情况下返回规范化后的自身路径；
+// 若属于受保护的自启副本，则返回其 source.txt 记录的来源安装路径，以便后续启动原安装
+// 程序时唤醒已运行的自启实例而非重复启动。该函数仅用于实例标识匹配；当实际路径与
+// 标识不一致时，调用方仍会拒绝将其作为来源进行复制。
 func IdentityFor(image, sid string) string {
 	return identityFor(image, sid, os.ReadFile)
 }
@@ -39,10 +37,9 @@ func identityFor(image, sid string, read func(string) ([]byte, error)) string {
 	return full
 }
 
-// CopySource is the installation recorded in a protected copy folder's
-// source.txt, or "" when the file is missing, unreadable or does not hold a
-// fully qualified path. It is only used for ownership decisions and instance
-// naming, never as a file to run or copy.
+// CopySource 读取受保护副本目录中 source.txt 记录的来源安装路径；若文件缺失、
+// 不可读或内容不是完整路径，则返回空字符串。仅用于判断归属关系与实例命名，绝不作为
+// 可运行或可复制的文件路径。
 func CopySource(folder string) string {
 	return readSource(folder, os.ReadFile)
 }
@@ -60,9 +57,8 @@ func readSource(folder string, read func(string) ([]byte, error)) string {
 	return full
 }
 
-// instanceKey names the single-instance objects of one installation for
-// one user: the user's SID and a hash of the installation's path, so the
-// name stays short and case-insensitive.
+// instanceKey 为指定用户的某一安装实例生成单实例对象名：由用户 SID 与安装路径哈希组成，
+// 既保持名称简短，又不区分路径大小写。
 func instanceKey(sid, identity string) string {
 	full, ok := FullPath(identity)
 	if !ok {

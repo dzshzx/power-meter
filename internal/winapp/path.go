@@ -2,12 +2,10 @@ package winapp
 
 import "strings"
 
-// FullPath normalizes a fully qualified Windows path the way the app compares
-// paths: forward slashes become backslashes, repeated separators collapse,
-// and "." and ".." segments are resolved. It is lexical, so it behaves the
-// same on every platform and never consults the file system. ok is false
-// for anything that is not fully qualified (a drive letter with a separator,
-// or a UNC share), including relative paths.
+// FullPath 按应用路径比较规则规范化 Windows 完整路径：正斜杠转为反斜杠、
+// 合并重复分隔符，并解析 "." 与 ".." 段。该操作仅做词法处理，不访问文件系统，
+// 因此在所有平台上行为一致。若输入不是完整路径（带盘符与根目录分隔符，或 UNC
+// 共享路径），包括各类相对路径，ok 均返回 false。
 func FullPath(p string) (string, bool) {
 	p = strings.ReplaceAll(p, "/", `\`)
 	if rest, ok := strings.CutPrefix(p, `\\?\UNC\`); ok {
@@ -37,7 +35,7 @@ func FullPath(p string) (string, bool) {
 	return prefix + `\` + strings.Join(segments, `\`), true
 }
 
-// splitRoot separates "C:" or `\\server\share` from the rest of the path.
+// splitRoot 从路径中拆分出 "C:" 或 `\\server\share` 前缀与剩余部分。
 func splitRoot(p string) (prefix, rest string, ok bool) {
 	if len(p) >= 3 && isLetter(p[0]) && p[1] == ':' && p[2] == '\\' {
 		return p[:2], p[3:], true
@@ -58,17 +56,16 @@ func splitRoot(p string) (prefix, rest string, ok bool) {
 
 func isLetter(c byte) bool { return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' }
 
-// SamePath reports whether two fully qualified paths name the same file,
-// ignoring case as Windows does. A path that is not fully qualified never
-// matches.
+// SamePath 按 Windows 规则（忽略大小写）判断两个完整路径是否指向同一文件。
+// 非完整路径永远返回 false。
 func SamePath(a, b string) bool {
 	fa, okA := FullPath(a)
 	fb, okB := FullPath(b)
 	return okA && okB && strings.EqualFold(fa, fb)
 }
 
-// SplitPath splits a path from FullPath into its folder and final name.
-// The folder of a top-level entry is the root itself, such as `C:\`.
+// SplitPath 将 FullPath 返回的路径拆分为所在目录与末级名称；
+// 根目录下的顶层条目，其目录为根目录自身（如 `C:\`）。
 func SplitPath(full string) (dir, name string) {
 	i := strings.LastIndexByte(full, '\\')
 	if i < 0 {

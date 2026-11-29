@@ -1,6 +1,5 @@
-// Command release packages, smoke-tests, publishes and verifies Power
-// Meter's Windows release assets. The commands that run the program run on
-// Windows; next-version and publish run in GitHub Actions.
+// Command release 负责 Power Meter Windows 发布资产的打包、冒烟测试、发布与校验。
+// 直接运行程序文件的子命令在 Windows 上执行；next-version 与 publish 在 GitHub Actions 中执行。
 //
 //	release set-version -version X.Y.Z
 //	release next-version -bump patch|minor|major -branch <default branch> [-dry-run]
@@ -53,7 +52,7 @@ func usage() {
 	os.Exit(2)
 }
 
-// parse parses a subcommand's flags and requires the named ones.
+// parse 解析子命令参数并校验必填项是否已提供。
 func parse(fs *flag.FlagSet, args []string, required ...string) error {
 	if err := fs.Parse(args); err != nil {
 		return err

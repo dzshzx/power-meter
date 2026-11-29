@@ -1,16 +1,11 @@
-// Package fonts embeds the MiSans faces the window and the tray icon draw
-// with, and registers them with mygo, each face under a family of its own:
-// MiSans declares its weights irregularly, so a face is chosen by family,
-// not by weight.
+// Package fonts 负责嵌入窗口与托盘图标使用的 MiSans 字体并注册到 mygo，
+// 每种字重使用独立字体族名：MiSans 的字重声明不规范，需按字体族名而非字重选取。
 //
-// The faces are not in the repository (the MiSans licence forbids
-// distributing them on their own); go generate ./internal/fonts, or
-// go run ./tools/fonts, puts them in misans/ from Xiaomi's official
-// package, checked against pinned SHA-256 sums and cut down to the
-// characters the app shows. The package compiles without them, so the
-// gate and code scanning need no download: such a build draws with the
-// system's fonts, and its --self-test fails, so a release cannot ship
-// without the faces.
+// 字体文件本身不入库（MiSans 许可协议禁止单独分发）；运行
+// `go generate ./internal/fonts` 或 `go run ./tools/fonts` 会从小米官方包获取
+// 字体、校验固定 SHA-256 摘要，并按应用实际用到的字符裁剪后写入 misans/。
+// 即使没有字体文件本包仍可编译，确保常规检查与代码扫描无需联网下载：
+// 此时构建出的程序会回退到系统字体，但 --self-test 会失败，防止正式发布遗漏字体。
 package fonts
 
 //go:generate go run ../../tools/fonts
@@ -24,15 +19,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The families, each one face of MiSans.
+// 三种字重分别对应独立的 MiSans 字体族名。
 const (
 	Regular  = "MiSans"
 	Medium   = "MiSans Medium"
 	Semibold = "MiSans Semibold"
 )
 
-// misans/ holds a README in the repository, so the directory always embeds;
-// the faces are there once fetched.
+// 仓库中的 misans/ 始终包含一个 README，确保目录可被嵌入；拉取字体后会一并放入其中。
 //
 //go:embed misans
 var files embed.FS
@@ -48,10 +42,9 @@ var (
 	err  error
 )
 
-// Register registers the faces this build embeds, once; text then finds
-// them by family. A build without them registers none and returns nil: the
-// window falls back to the system's fonts. An error means an embedded face
-// could not be read or registered.
+// Register 将当前构建嵌入的字体注册到 mygo（仅执行一次），之后文本即可按
+// 字体族名匹配。若未嵌入字体则返回 nil，窗口会回退使用系统字体；返回错误表示
+// 已嵌入的字体文件读取或注册失败。
 func Register() error {
 	once.Do(func() {
 		for _, f := range faces {
@@ -71,8 +64,8 @@ func Register() error {
 	return err
 }
 
-// Embedded reports whether this build carries all three faces: a release
-// must, and its --self-test checks it.
+// Embedded 检查当前构建是否完整包含全部三种字体；正式发布必须包含，
+// 并由 --self-test 校验。
 func Embedded() bool {
 	for _, f := range faces {
 		if _, err := fs.Stat(files, f.file); err != nil {

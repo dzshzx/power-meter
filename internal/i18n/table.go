@@ -1,8 +1,7 @@
 package i18n
 
-// table pairs each Chinese source string, which is also the lookup key, with
-// its English text. Order matters to Diagnostic: authored prefixes are tried
-// in this order.
+// table 将每条中文源字符串（同时作为查找键）映射到对应英文译文。
+// 条目顺序会影响 Diagnostic：应用内定义的前缀按此顺序逐一匹配。
 var table = []entry{
 	{"功率计", "Power Meter"},
 	{"电池端电压", "Battery voltage"},

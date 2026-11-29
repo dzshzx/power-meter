@@ -1,14 +1,12 @@
-// Package app runs the meter: one capture a second off the main thread,
-// the session on it, the window and the tray. The window only draws the
-// model; this package carries out what it asks for.
+// Package app 负责运行功率计主流程：在非主线程上每秒采集一次，并驱动
+// session、窗口与托盘。窗口只负责按模型绘制界面，实际操作均由本包执行。
 //
-// The window is made when it first shows, so a start into the tray has
-// none, and draws only while it shows: hidden in the tray it draws
-// nothing, and mygo frees its frame. It draws on the CPU, a frame a second
-// of a small window, and shows through GDI with each pixel's alpha
-// (winapp.BlendPixels), not as a transparent window of mygo's: that one
-// shows through DirectComposition, whose Direct3D device keeps tens of
-// megabytes of driver memory, as mygo's GPU renderer would.
+// 窗口仅在首次显示时创建，因此启动到托盘时不创建窗口；仅在可见时重绘，
+// 隐藏到托盘时不触发绘制，mygo 随后会释放帧缓冲。界面采用 CPU 渲染，
+// 这个小窗口每秒只绘一帧，并通过 GDI 按像素 alpha 透明混合
+// （winapp.BlendPixels）显示，而不使用 mygo 自带的透明窗口：后者依赖
+// DirectComposition，其 Direct3D 设备会常驻数十 MB 驱动内存，mygo 的
+// GPU 渲染器亦然。
 package app
 
 import (
@@ -30,16 +28,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Options are what the command line and the elevation decision gave.
+// Options 保存命令行参数与提权决策的结果。
 type Options struct {
 	StartHidden bool
 	Elevated    bool
-	// ElevationNotice says why the window runs without elevation.
+	// ElevationNotice 说明当前窗口为何以普通权限运行。
 	ElevationNotice string
-	// Elevate starts an elevated copy; Started quits this one.
+	// Elevate 用于启动提权后的副本；返回 Started 为 true 时退出当前进程。
 	Elevate func() cli.ElevationResult
-	// Listen registers the callback a second launch triggers, on a
-	// goroutine of its own, to bring the window back.
+	// Listen 注册二次启动时触发的回调，并在独立 goroutine 中调用以恢复窗口。
 	Listen func(onRestore func()) error
 }
 
@@ -48,7 +45,7 @@ type app struct {
 	session *meter.Session
 	sources *sensors.Sources
 	model   gui.Model
-	// win is the window once it showed, else nil.
+	// win 在首次显示后保存窗口实例，否则为 nil。
 	win    *mygo.Window
 	tray   *mygo.Tray
 	menu   *mygo.Menu
@@ -56,22 +53,21 @@ type app struct {
 	fitted fit
 	glyph  string
 	accent power.Accent
-	// startupBusy: a startup change is running; lastChange is its notice,
-	// and lastDone says the change took effect.
+	// startupBusy 表示开机自启切换正在进行；lastChange 为结果提示，
+	// lastDone 表示该更改已生效。
 	startupBusy bool
 	lastChange  string
 	lastDone    bool
 }
 
-// fit is what the window was last fitted to: the content height and the
-// work area and scale of its display.
+// fit 记录窗口最近一次适配时的内容高度及所在显示器的工作区与缩放比。
 type fit struct {
 	content int
 	area    mygo.Rectangle
 	scale   float64
 }
 
-// Run shows the meter until the user exits, and returns the exit code.
+// Run 运行功率计直到用户退出，并返回退出码。
 func Run(o Options) int {
 	a := &app{
 		opts:    o,
@@ -98,8 +94,8 @@ func Run(o Options) int {
 		SetLanguage:  a.setLanguage,
 		Elevate:      a.elevate,
 	}
-	// The documented switch to mygo's CPU renderer (docs/ui/rendering.md),
-	// read as each window makes its renderer.
+	// 按文档约定切换到 mygo 的 CPU 渲染器（docs/ui/rendering.md），
+	// 每个窗口创建渲染器时会读取该环境变量。
 	_ = os.Setenv("MYGO_GPU", "0")
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.stop() })
 	mygo.App.WhenReady(a.start)
@@ -130,7 +126,7 @@ func (a *app) start() {
 	go a.capture()
 }
 
-// openWindow makes the window, centred. Main thread only.
+// openWindow 创建并居中显示窗口。仅限主线程调用。
 func (a *app) openWindow() {
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:             i18n.AppName(),
@@ -151,13 +147,12 @@ func (a *app) openWindow() {
 	a.win.OnFocus(a.refreshStartup)
 }
 
-// shows reports whether the window shows. A hidden window is asked for no
-// frames: mygo draws those asked of a minimized one all the same, and the
-// window Windows minimizes goes into the tray so.
+// shows 判断窗口当前是否可见。隐藏后的窗口不再请求绘制帧；最小化后的
+// 窗口仍会被 mygo 要求绘制，因此 Windows 最小化时会直接隐藏到托盘。
 func (a *app) shows() bool { return a.win != nil && a.win.IsVisible() }
 
-// update runs fn on the main thread and redraws the window if it shows.
-// It is for the goroutines; it waits for fn.
+// update 在主线程执行 fn，并在窗口可见时触发重绘。供后台 goroutine 调用，
+// 会阻塞等待 fn 执行完毕。
 func (a *app) update(fn func()) {
 	mygo.RunOnMain(func() {
 		fn()
@@ -167,8 +162,8 @@ func (a *app) update(fn func()) {
 	})
 }
 
-// capture reads the sources once a second until the app quits. Reading
-// WMI takes tens of milliseconds, so it stays off the main thread.
+// capture 每秒读取一次传感器数据源，直到应用退出。读取 WMI 需耗时数十毫秒，
+// 因此放在非主线程中执行。
 func (a *app) capture() {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -189,8 +184,7 @@ func (a *app) capture() {
 	}
 }
 
-// read captures one snapshot; a panic in a source becomes the failure the
-// session shows, as an exception did.
+// read 采集一次快照；数据源发生的 panic 会转为失败信息交给 session 展示。
 func (a *app) read() (s *power.Snapshot, failure string) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -200,20 +194,17 @@ func (a *app) read() (s *power.Snapshot, failure string) {
 	return a.sources.Capture(), ""
 }
 
-// present shows a view: the window's model, its height and the tray. Main
-// thread only.
+// present 将新视图应用到窗口模型、窗口高度与托盘。仅限主线程调用。
 func (a *app) present(v *meter.View) {
 	a.model.View = v
 	a.resize()
 	a.updateTray()
 }
 
-// resize fits the window to its content, within the work area of its
-// display; the content scrolls where the screen is shorter. It runs with
-// every view but acts only when the content height, the work area or the
-// display's scale changed, so a new scaling refits the window within a
-// second while a window the user moved stays where it is. A hidden window
-// is fitted when it shows again.
+// resize 在当前显示器的工作区内使窗口尺寸适配内容；屏幕较矮时允许内容滚动。
+// 每次刷新视图都会调用，但仅在内容高度、工作区或显示器缩放比变化时才调整，
+// 这样更改缩放比后一秒内即可重新适配，而用户拖动的窗口位置保持不变。
+// 隐藏的窗口会在重新显示时适配。
 func (a *app) resize() {
 	if !a.shows() {
 		return
@@ -233,15 +224,14 @@ func (a *app) resize() {
 	}
 }
 
-// fitTop is where a window wh tall puts its top edge to stay inside a work
-// area from top, height tall: moved up when it runs past the bottom, down
-// when it starts above the top. A taller window keeps its title bar.
+// fitTop 计算高度为 wh 的窗口顶边坐标，使其留在从 top 起、高为 height 的
+// 工作区内：超出底边时上移，高于顶边时下移；窗口高于工作区时保留标题栏可见。
 func fitTop(y, wh, top, height int) int {
 	return max(top, min(y, top+height-wh))
 }
 
-// fitHeight is the window's content height for content on a work area
-// workHeight tall: all of it, or the work area less a small margin.
+// fitHeight 返回在高度为 workHeight 的工作区内窗口的内容高度：
+// 能放下则取完整内容高度，否则取工作区高度减去少量边距。
 func fitHeight(content, workHeight int) int {
 	if limit := workHeight - 16; limit > 0 && content > limit {
 		return limit
@@ -249,8 +239,8 @@ func fitHeight(content, workHeight int) int {
 	return content
 }
 
-// setInputRegion lets the mouse through the transparent room around the
-// panel, where its shadow is, to the windows behind.
+// setInputRegion 让面板周围用于绘制阴影的透明区域不拦截鼠标事件，
+// 点击可直接穿透到下方窗口。
 func (a *app) setInputRegion() {
 	x, y, w, h := gui.Panel(&a.model)
 	a.win.SetInputRegion([]mygo.Rectangle{{X: x, Y: y, Width: w, Height: h}})
@@ -270,14 +260,12 @@ func (a *app) setPinned(on bool) {
 	a.win.SetAlwaysOnTop(on)
 }
 
-// hide puts the window in the tray: no taskbar button until it is shown.
+// hide 将窗口收进托盘：再次显示前不在任务栏出现图标。
 func (a *app) hide() {
 	a.model.SettingsOpen = false
 	a.win.Hide()
-	// mygo frees the frame of a window that drew none for two seconds
-	// (frameIdle in its ui package); what it held goes back to the system
-	// then rather than at the next collection, which in the tray may be
-	// minutes away.
+	// 窗口停止绘制两秒后，mygo 会释放其帧缓冲（见 ui 包中的 frameIdle）；
+	// 随后主动归还空闲内存给系统，避免常驻托盘时等待数分钟后的下次 GC。
 	time.AfterFunc(5*time.Second, debug.FreeOSMemory)
 }
 
@@ -321,8 +309,7 @@ func (a *app) elevate() {
 	a.present(a.model.View)
 }
 
-// refreshStartup reads the startup switch off the main thread: the
-// scheduler and the file system can block.
+// refreshStartup 在非主线程读取开机自启状态，避免计划任务程序与文件系统操作阻塞界面。
 func (a *app) refreshStartup() {
 	go func() {
 		status := autostart.ReadStatus()
@@ -330,8 +317,8 @@ func (a *app) refreshStartup() {
 	}()
 }
 
-// setStartup asks to turn logon startup on or off. The switch waits while
-// the change runs; replacing another installation's startup asks first.
+// setStartup 请求开启或关闭登录后开机自启。修改期间开关处于禁用状态；
+// 若需替换其他安装位置的自启项，会先弹窗确认。
 func (a *app) setStartup(on bool) {
 	if a.startupBusy {
 		return
@@ -349,8 +336,7 @@ func (a *app) setStartup(on bool) {
 	}()
 }
 
-// confirm asks a yes/no question in a dialog, over the window if it
-// shows. It runs on the goroutine of the change.
+// confirm 在窗口可见时在其上方弹出是/否确认框。在执行修改的 goroutine 中调用。
 func (a *app) confirm(title, question string) bool {
 	var parent *mygo.Window
 	mygo.RunOnMain(func() {
@@ -370,8 +356,8 @@ func (a *app) confirm(title, question string) bool {
 	return err == nil && r.Button == 0
 }
 
-// applyStartup shows the switch and the notice: a standing problem first,
-// else the outcome of the last change.
+// applyStartup 更新自启开关状态与提示文案：优先显示持续存在的问题，
+// 否则显示最近一次修改的结果。
 func (a *app) applyStartup(s autostart.Status) {
 	a.model.Autostart = gui.Autostart{
 		Checked: s.On,

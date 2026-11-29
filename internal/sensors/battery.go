@@ -9,11 +9,10 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// unknownRate is how WMI BatteryStatus reports a rate or voltage the
-// firmware does not know.
+// unknownRate 是固件在无法获取充放电速率或电压时通过 WMI BatteryStatus 上报的未知标记值。
 const unknownRate = math.MaxUint32
 
-// Battery reasons: Chinese source strings, translated where shown.
+// 电池不可用原因：以中文为源文案，展示时按界面语言翻译。
 const (
 	reasonFlagsConflict      = "电池供电标志互相矛盾"
 	reasonNoActiveBattery    = "本机未检测到可用电池"
@@ -28,15 +27,14 @@ const (
 	reasonRateUnavailable    = "电池速率不可用"
 )
 
-// wmiBattery is one active BatteryStatus instance as WMI reported it.
-// Rates are milliwatts and the voltage millivolts; unknownRate means unknown.
+// wmiBattery 表示 WMI 上报的单个在用 BatteryStatus 实例。
+// 速率单位为毫瓦，电压单位为毫伏，unknownRate 表示未知。
 type wmiBattery struct {
 	PowerOnline, Charging, Discharging bool
 	ChargeRate, DischargeRate, Voltage uint32
 }
 
-// batteryReading combines the active packs and assigns the operating
-// system's aggregate charge percentage (-1 when unknown).
+// batteryReading 聚合所有在用电池包，并写入操作系统汇总的电量百分比（未知时为 -1）。
 func batteryReading(packs []wmiBattery, percentage int) *power.BatteryReading {
 	readings := make([]*power.BatteryReading, len(packs))
 	for i, p := range packs {
@@ -47,7 +45,7 @@ func batteryReading(packs []wmiBattery, percentage int) *power.BatteryReading {
 	return combined
 }
 
-// packReading resolves one pack's flags, rate and voltage.
+// packReading 解析单个电池包的标志位、充放电速率和电压。
 func packReading(b wmiBattery) *power.BatteryReading {
 	r := power.NewBatteryReading()
 	r.SupplyState = power.SupplyFromFlags(b.PowerOnline, b.Charging, b.Discharging)
@@ -63,7 +61,7 @@ func packReading(b wmiBattery) *power.BatteryReading {
 	return r
 }
 
-// boolText spells a flag as the reports always have: True or False.
+// boolText 按诊断报告统一格式输出布尔值：True 或 False。
 func boolText(b bool) string {
 	if b {
 		return "True"
@@ -71,9 +69,8 @@ func boolText(b bool) string {
 	return "False"
 }
 
-// combineReadings merges the active packs into one reading. Packs are summed
-// only when they agree on external power; a single voltage or current would
-// not describe several packs, so the aggregate has neither.
+// combineReadings 将多个在用电池包合并为一个读数。仅当所有电池包对外接电源状态一致时才累加功率；
+// 多块电池无法用单一电压或电流描述，因此聚合结果不提供电压与电流。
 func combineReadings(readings []*power.BatteryReading) *power.BatteryReading {
 	switch {
 	case len(readings) == 0:
@@ -104,7 +101,7 @@ func combineReadings(readings []*power.BatteryReading) *power.BatteryReading {
 	return combined
 }
 
-// aggregate collects what the packs say about supply and direction.
+// aggregate 汇总多块电池上报的供电状态与充放电方向信息。
 type aggregate struct {
 	onlineKnown, online                    bool
 	charging, discharging, idle, conflicts bool
@@ -144,8 +141,7 @@ func (a *aggregate) conflict(combined *power.BatteryReading, reason string) {
 	combined.StatusUnavailableReason = reason
 }
 
-// resolve sets the combined supply state: from the summed power when every
-// pack has a rate, otherwise from the directions the packs share.
+// resolve 确定聚合后的供电状态：当所有电池包都有有效速率时根据总功率判定，否则取各电池包共同一致的方向。
 func (a *aggregate) resolve(combined *power.BatteryReading) {
 	switch {
 	case a.conflicts || !a.onlineKnown:
@@ -178,8 +174,8 @@ func (a *aggregate) sharedDirection() power.SupplyState {
 	}
 }
 
-// resolveRate sets the signed terminal power from the rate of the direction
-// in effect. A rate for the other direction is no measurement of this one.
+// resolveRate 根据当前供电状态对应的充放电方向读取速率并设置带符号的电池端净功率；
+// 另一方向的速率不作为当前方向的实测值。
 func resolveRate(r *power.BatteryReading, chargeRate, dischargeRate uint32) {
 	r.RateAvailable, r.PowerWatts, r.RateUnavailableReason = false, 0, ""
 	switch r.SupplyState {
@@ -196,11 +192,10 @@ func resolveRate(r *power.BatteryReading, chargeRate, dischargeRate uint32) {
 		}
 		r.RateAvailable, r.PowerWatts = true, -(float64(dischargeRate) / 1000)
 	case power.ExternalPowerIdle:
-		// Neither direction on external power is a real zero.
+		// 接外电且既未充电也未放电时，电池端净功率为真实的零。
 		r.RateAvailable = true
 	case power.BatteryDirectionUnknown:
-		// Firmware has not said what supplies the running machine; a zero
-		// here would fabricate a whole-system reading.
+		// 固件未说明当前由何处供电；在此置零会凭空捏造系统负载功率。
 		r.RateUnavailableReason = reasonOfflineDirection
 	case power.SupplyInconsistent:
 		r.RateUnavailableReason = reasonFlagsConflict
@@ -209,8 +204,7 @@ func resolveRate(r *power.BatteryReading, chargeRate, dischargeRate uint32) {
 	}
 }
 
-// resolveElectricalDetails sets the terminal voltage and, when the power is
-// known, the estimated current.
+// resolveElectricalDetails 设置端电压；在功率已知时同步计算估算电流。
 func resolveElectricalDetails(r *power.BatteryReading, voltageMillivolts uint32) {
 	r.VoltageAvailable, r.CurrentAvailable, r.VoltageVolts, r.CurrentAmps = false, false, 0, 0
 	if voltageMillivolts == unknownRate || voltageMillivolts == 0 {
@@ -222,8 +216,7 @@ func resolveElectricalDetails(r *power.BatteryReading, voltageMillivolts uint32)
 	}
 }
 
-// assignSystemPercentage keeps the operating system's percentage only for a
-// reading whose status is known.
+// assignSystemPercentage 仅在电池状态有效时保留操作系统上报的电量百分比。
 func assignSystemPercentage(r *power.BatteryReading, percentage int) {
 	if r == nil {
 		return
@@ -234,7 +227,7 @@ func assignSystemPercentage(r *power.BatteryReading, percentage int) {
 	}
 }
 
-// wmiBool reads a WMI flag; anything missing or unreadable is false.
+// wmiBool 读取 WMI 布尔标志；缺失或无法解析时返回 false。
 func wmiBool(v any) bool {
 	switch x := v.(type) {
 	case bool:
@@ -246,9 +239,8 @@ func wmiBool(v any) bool {
 	return ok && n != 0
 }
 
-// wmiUint32 reads a WMI uint32; anything missing or out of range is
-// unknownRate. Scripting WMI hands CIM uint32 over as a signed 32-bit
-// VARIANT, so a negative int32 is the same bits read as unsigned.
+// wmiUint32 读取 WMI 无符号 32 位整数；缺失或越界时返回 unknownRate。
+// Scripting WMI 会将 CIM uint32 作为有符号 32 位 VARIANT 传入，因此负 int32 需按原位模式转为无符号值。
 func wmiUint32(v any) uint32 {
 	switch x := v.(type) {
 	case int32:

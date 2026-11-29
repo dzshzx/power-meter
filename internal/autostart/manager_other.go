@@ -2,25 +2,24 @@
 
 package autostart
 
-// Logon startup exists only on Windows. Elsewhere the commands fail and the
-// switch reads as a read failure, so the program still builds for
-// development.
+// 登录自启仅支持 Windows。在其他平台上各命令直接失败，开关状态表现为读取失败，
+// 以便开发阶段正常跨平台编译。
 
 const unsupported = "only supported on Windows"
 
-// RunSync fails outside Windows.
+// RunSync 在非 Windows 平台上返回失败。
 func RunSync() int { return 1 }
 
-// RunRemove fails outside Windows.
+// RunRemove 在非 Windows 平台上返回失败。
 func RunRemove() int { return 1 }
 
-// SyncOnStart does nothing outside Windows.
+// SyncOnStart 在非 Windows 平台上不执行任何操作。
 func SyncOnStart() {}
 
-// ReadStatus is a read failure outside Windows.
+// ReadStatus 在非 Windows 平台上返回读取失败状态。
 func ReadStatus() Status { return readFailed(unsupported) }
 
-// Change fails outside Windows.
+// Change 在非 Windows 平台上返回失败。
 func Change(bool, func(title, question string) bool) (string, bool) {
 	return changeFailed + unsupported, false
 }

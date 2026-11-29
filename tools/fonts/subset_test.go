@@ -7,8 +7,7 @@ import (
 	"testing"
 )
 
-// The text is the code's strings and runes and the catalogs', without the
-// tests', with the ranges always kept.
+// 裁剪字符集包含非测试代码中的字符串/字符字面量、语言目录文本以及固定保留区间。
 func TestCharacters(t *testing.T) {
 	root := t.TempDir()
 	write := func(name, body string) {
@@ -36,8 +35,8 @@ func TestCharacters(t *testing.T) {
 	}
 }
 
-// The faces this checkout embeds were cut for the text of its code: a
-// string added since shows in a fallback font until go run ./tools/fonts.
+// 当前检出版本嵌入的字体是按当前代码文本裁剪的；若新增了界面文本但尚未运行
+// go run ./tools/fonts，新字符将回退到系统字体。
 func TestFacesCutForTheCode(t *testing.T) {
 	root := filepath.Join("..", "..")
 	cut, err := os.ReadFile(filepath.Join(root, "internal", "fonts", charactersFile))
@@ -57,7 +56,7 @@ func TestFacesCutForTheCode(t *testing.T) {
 	}
 }
 
-// apart is the characters of a that b lacks.
+// apart 返回 a 中存在但 b 中缺失的字符。
 func apart(a, b string) string {
 	var out []rune
 	for _, c := range a {

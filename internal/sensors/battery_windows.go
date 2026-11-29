@@ -15,9 +15,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// COM results CoInitializeEx returns for a thread that already has an
-// apartment: the same model (still needs a matching uninitialize), or a
-// different one (use it as it is).
+// CoInitializeEx 在线程已加入 COM 套间时返回的状态码：同模型套间仍须配对反初始化，不同模型套间则直接沿用现有套间。
 const (
 	sFalse           = 1
 	rpcEChangedMode  = 0x80010106
@@ -25,8 +23,7 @@ const (
 	batteryQuery     = "SELECT * FROM BatteryStatus"
 )
 
-// readBattery queries every active BatteryStatus instance and combines them
-// with the system's charge percentage.
+// readBattery 查询所有在用的 BatteryStatus 实例，并与系统电量百分比合并。
 func readBattery() (*power.BatteryReading, error) {
 	packs, err := queryBatteryStatus()
 	if err != nil {
@@ -35,10 +32,8 @@ func readBattery() (*power.BatteryReading, error) {
 	return batteryReading(packs, systemPercentage()), nil
 }
 
-// keepMTA keeps the process's multithreaded apartment until it exits. The
-// app's main thread is single-threaded, and while the window is hidden no
-// other thread holds the MTA: each read would then make it and tear it down
-// again, and every round left an event open, one a second in the tray.
+// keepMTA 在进程生命周期内持续持有进程级多线程套间（MTA）。主线程采用单线程套间，
+// 窗口隐藏时若无其他线程持有 MTA，每次轮询都会反复创建并销毁 MTA，在托盘每秒采集的场景下每次都会泄漏一个事件句柄。
 var keepMTA = sync.OnceFunc(func() {
 	var cookie uintptr
 	_, _, _ = procCoIncrementMTAUsage.Call(uintptr(unsafe.Pointer(&cookie)))
@@ -46,8 +41,7 @@ var keepMTA = sync.OnceFunc(func() {
 
 var procCoIncrementMTAUsage = windows.NewLazySystemDLL("ole32.dll").NewProc("CoIncrementMTAUsage")
 
-// queryBatteryStatus runs the WMI query on this goroutine's locked thread,
-// joining the thread's COM apartment or the process's multithreaded one.
+// queryBatteryStatus 在当前 goroutine 绑定的系统线程上执行 WMI 查询，加入线程既有套间或进程 MTA。
 func queryBatteryStatus() ([]wmiBattery, error) {
 	keepMTA()
 	runtime.LockOSThread()
@@ -100,8 +94,7 @@ func queryBatteryStatus() ([]wmiBattery, error) {
 	return packs, err
 }
 
-// batteryInstance reads one BatteryStatus instance; active is false only
-// when the instance has an Active property that is false.
+// batteryInstance 读取单个 BatteryStatus 实例；仅当实例存在 Active 属性且值为 false 时返回 false。
 func batteryInstance(item *ole.IDispatch) (pack wmiBattery, active bool) {
 	if v, ok := property(item, "Active"); ok && !wmiBool(v) {
 		return pack, false
@@ -117,8 +110,7 @@ func batteryInstance(item *ole.IDispatch) (pack wmiBattery, active bool) {
 	}, true
 }
 
-// property is a WMI property's value, and false when the instance has no
-// such property.
+// property 读取 WMI 实例的属性值；若实例缺少该属性则返回 false。
 func property(item *ole.IDispatch, name string) (any, bool) {
 	v, err := oleutil.GetProperty(item, name)
 	if err != nil {
@@ -130,7 +122,7 @@ func property(item *ole.IDispatch, name string) (any, bool) {
 
 var procGetSystemPowerStatus = windows.NewLazySystemDLL("kernel32.dll").NewProc("GetSystemPowerStatus")
 
-// systemPowerStatus is SYSTEM_POWER_STATUS.
+// systemPowerStatus 对应 Windows API 的 SYSTEM_POWER_STATUS 结构。
 type systemPowerStatus struct {
 	acLineStatus        byte
 	batteryFlag         byte
@@ -140,8 +132,7 @@ type systemPowerStatus struct {
 	batteryFullLifeTime uint32
 }
 
-// systemPercentage is the operating system's aggregate charge percentage,
-// rather than any single pack's, or -1 when unknown.
+// systemPercentage 返回操作系统汇总的整机电量百分比（而非单块电池的百分比）；未知时返回 -1。
 func systemPercentage() int {
 	var s systemPowerStatus
 	if r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&s))); r == 0 {

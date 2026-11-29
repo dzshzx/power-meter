@@ -16,7 +16,7 @@ import (
 
 var releaseTag = regexp.MustCompile(`^v(\d+)\.(\d+)\.(\d+)$`)
 
-// semver is a release version: major, minor, patch.
+// semver 表示发布版本号：主版本、次版本、修订号。
 type semver [3]int
 
 func (v semver) String() string { return fmt.Sprintf("%d.%d.%d", v[0], v[1], v[2]) }
@@ -37,7 +37,7 @@ func parseTag(tag string) (semver, bool) {
 	return v, true
 }
 
-// highest is the highest vX.Y.Z tag among tags; others are ignored.
+// highest 返回 tags 中版本号最大的 vX.Y.Z 标签；不符合格式的标签予以忽略。
 func highest(tags []string) (semver, string, bool) {
 	var best semver
 	name := ""
@@ -49,12 +49,10 @@ func highest(tags []string) (semver, string, bool) {
 	return best, name, name != ""
 }
 
-// releaseVersion is the version a release run builds. Released means a
-// vX.Y.Z tag on the commit plus a published Release of the same name; a
-// tag without a published Release is an unfinished run, which keeps its
-// version. Otherwise the highest tag takes the bump. published lists the
-// published Releases and is only called when the commit carries a tag.
-// note says how the version was chosen.
+// releaseVersion 计算本次发版构建应使用的版本号。已发版是指提交上存在 vX.Y.Z 标签
+// 且存在同名已发布 Release；若仅存在标签而无已发布 Release，说明上次发版未完成，
+// 本次沿用该版本号继续。否则基于最大标签按 bump 递增。published 用于列出已发布的
+// Release，仅当当前提交已有标签时才调用。note 说明版本号的选定依据。
 func releaseVersion(tags, headTags []string, published func() ([]string, error), bump string, dryRun bool) (version, note string, err error) {
 	base, _, ok := highest(tags)
 	if !ok {
@@ -87,8 +85,7 @@ func releaseVersion(tags, headTags []string, published func() ([]string, error),
 	return fits(next, note+"baseline v"+base.String()+", bump "+bump)
 }
 
-// fits accepts a version whose fields each fit the 16 bits of a Windows
-// file version field.
+// fits 校验版本号各字段是否均不超过 Windows 文件版本字段的 16 位上限。
 func fits(v semver, note string) (string, string, error) {
 	for _, n := range v {
 		if n > 65535 {
@@ -98,8 +95,7 @@ func fits(v semver, note string) (string, string, error) {
 	return v.String(), note, nil
 }
 
-// runNextVersion prints the version=X.Y.Z and tag=vX.Y.Z outputs of the
-// release run on this commit, in GitHub Actions.
+// runNextVersion 在 GitHub Actions 中输出当前提交发版流程所需的 version=X.Y.Z 与 tag=vX.Y.Z。
 func runNextVersion(args []string) error {
 	fs := flag.NewFlagSet("next-version", flag.ContinueOnError)
 	bump := fs.String("bump", "", "patch, minor or major")
@@ -137,12 +133,10 @@ func runNextVersion(args []string) error {
 	return nil
 }
 
-// runPublish summarizes the assets package wrote and, unless it is a dry
-// run, publishes them as the Release of this commit, in GitHub Actions.
-// Order: drop stale drafts of the tag, create a draft with every asset, tag
-// the commit through the API, then publish. A failed run is recovered by
-// running the release again: next-version resumes a tagged commit whose
-// Release is not published.
+// runPublish 在 GitHub Actions 中汇总 package 输出的发布资产，并在非 dry-run 时将其作为
+// 当前提交的 Release 发布。执行顺序：清理该标签残留的草稿 Release、创建包含全部资产的草稿、
+// 通过 API 为当前提交打标签、最后转为正式发布。若中途失败可重新运行发版流程恢复：
+// next-version 会自动续接已打标签但尚未正式发布的提交。
 func runPublish(args []string) error {
 	fs := flag.NewFlagSet("publish", flag.ContinueOnError)
 	version := fs.String("version", "", "release version X.Y.Z")
@@ -175,8 +169,8 @@ func runPublish(args []string) error {
 	return publishRelease(env["GITHUB_REPOSITORY"], tag, sha, files)
 }
 
-// releaseSummary is the run summary: the version, the source commit and
-// every asset with its SHA-256. files are the assets' paths.
+// releaseSummary 生成发版摘要：包含版本号、源提交以及每个资产及其 SHA-256 校验值；
+// files 返回所有资产的路径列表。
 func releaseSummary(dir, tag, sha string, dryRun bool) (summary string, files []string, err error) {
 	heading := "Releasing " + tag
 	if dryRun {
@@ -217,7 +211,7 @@ func publishRelease(repo, tag, sha string, files []string) error {
 	return err
 }
 
-// deleteDrafts deletes the draft Releases of tag a failed run left.
+// deleteDrafts 删除同一标签在失败运行后残留的草稿 Release。
 func deleteDrafts(repo, tag string) error {
 	out, err := gh("api", "repos/"+repo+"/releases?per_page=100", "--paginate",
 		"--jq", ".[] | select(.draft) | [.id, .tag_name] | @tsv")
@@ -236,8 +230,7 @@ func deleteDrafts(repo, tag string) error {
 	return nil
 }
 
-// tagCommit creates the annotated tag on sha through the API, or accepts
-// the tag when it already points at sha.
+// tagCommit 通过 API 在 sha 上创建附注标签；若标签已存在且指向 sha 则直接通过。
 func tagCommit(repo, tag, sha string) error {
 	api := "repos/" + repo
 	out, err := gh("api", api+"/git/matching-refs/tags/"+tag, "--jq", ".[] | [.ref, .object.type, .object.sha] | @tsv")
@@ -270,7 +263,7 @@ func tagCommit(repo, tag, sha string) error {
 	return err
 }
 
-// gh runs the GitHub CLI and returns its trimmed output; tests replace it.
+// gh 调用 GitHub CLI 并返回去除首尾空白的输出；测试中可替换此变量。
 var gh = func(args ...string) (string, error) {
 	out, err := exec.Command("gh", args...).Output()
 	if err != nil {
@@ -283,7 +276,7 @@ var gh = func(args ...string) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// commandLines runs a command and returns its output lines.
+// commandLines 执行命令并返回按空白分割的输出词元。
 func commandLines(name string, args ...string) ([]string, error) {
 	out, err := exec.Command(name, args...).Output()
 	if err != nil {
@@ -292,7 +285,7 @@ func commandLines(name string, args ...string) ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// actionsEnv reads variables GitHub Actions sets for every step.
+// actionsEnv 读取 GitHub Actions 为每个步骤注入的环境变量。
 func actionsEnv(names ...string) (map[string]string, error) {
 	env := map[string]string{}
 	for _, name := range names {

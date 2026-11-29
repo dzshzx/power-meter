@@ -6,11 +6,10 @@ import (
 	"testing"
 )
 
-// TestWindowHeap draws the window as the app shows it, at 175%, and checks
-// what the frame keeps in the Go heap. The window's own shapes must take no
-// mask along a side (shape.go): the glyph atlas, the process's, would grow
-// to 2048×2048 for a side's edge drawn as a path and to 4096×4096 for the
-// panel as whole paths, and keep the 4 or 16 MB in the tray too.
+// TestWindowHeap 以 175% 缩放绘制实际展示的窗口，并检查该帧在 Go 堆中常驻的内存。
+// 窗口自绘图形不能沿边长生成掩码（见 shape.go）：进程共享的字形图集若按路径绘制单边
+// 会扩张到 2048×2048，若把整个面板当作完整路径绘制更会扩张到 4096×4096，从而在常驻
+// 托盘时也一直占用 4 MB 或 16 MB 内存。
 func TestWindowHeap(t *testing.T) {
 	before := liveHeap()
 	r := previewRecorder("settings")

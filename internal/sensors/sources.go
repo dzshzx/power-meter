@@ -1,27 +1,20 @@
-// Package sensors reads the machine's power sources and reports what this
-// machine can and cannot measure. Terms follow GLOSSARY.md; which Windows
-// interfaces can supply which boundary is in
-// docs/research/system-input-power.md.
+// Package sensors 读取本机各路功率数据源，并报告当前设备支持与不支持测量的部分。
+// 术语遵循 GLOSSARY.md；各 Windows 接口能提供的功率边界详见 docs/research/system-input-power.md。
 //
-// Three sources feed one power.Snapshot per tick:
+// 每次采样由三路数据源共同合成一个 power.Snapshot：
 //
-//   - the battery terminal, from WMI root\WMI BatteryStatus (all active
-//     packs combined) and the system's charge percentage;
-//   - the CPU package, from the Energy Meter Interface (EMI), which needs no
-//     driver or elevation;
-//   - the platform (Intel Psys, MSR 0x64D), through the separately installed
-//     PawnIO driver and its IntelMSR module, which needs an elevated token.
-//     Its energy unit is cross-checked against EMI by power.ValidatePlatform.
+//   - 电池端净功率：来自 WMI root\WMI BatteryStatus（聚合所有在用电池包）及系统电量百分比；
+//   - CPU 包功率：来自能量计接口（EMI），无需安装驱动或管理员权限；
+//   - 平台功率（Intel Psys，MSR 0x64D）：通过用户自行安装的 PawnIO 驱动及 IntelMSR 模块读取，
+//     需要管理员权限，并由 power.ValidatePlatform 对比 EMI 读数交叉校验能量单位。
 //
-// Every source is discovered at runtime and degrades to an unavailable
-// reason, never to a substituted number. Use:
+// 所有数据源均在运行时探测，不可用时返回明确原因，绝不用其他数值顶替。用法：
 //
 //	src := sensors.New()
 //	defer src.Close()
-//	snapshot := src.Capture() // once per second
+//	snapshot := src.Capture() // 每秒采集一次
 //
-// Probe produces the --power-probe report. Off Windows, New returns sources
-// whose every figure is unavailable, so callers build on any platform.
+// Probe 生成 --power-probe 诊断报告。在非 Windows 平台上，New 返回全部分支均不可用的实例，以便跨平台编译。
 package sensors
 
 import (
@@ -32,11 +25,10 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// StatusAvailable is the status of a source that was found and opened.
+// StatusAvailable 表示数据源已成功探测并打开。
 const StatusAvailable = "可用"
 
-// Sources owns the optional power sources and captures one snapshot per
-// tick. Its methods are safe for concurrent use.
+// Sources 持有各可选功率数据源并在每次采样时合成快照，其方法可并发安全调用。
 type Sources struct {
 	mu      sync.Mutex
 	battery func() (*power.BatteryReading, error)
@@ -50,8 +42,7 @@ func newSources(battery func() (*power.BatteryReading, error), emi *emiSensor, p
 	return &Sources{battery: battery, emi: emi, pawnIO: pawnIO, start: time.Now(), now: time.Now}
 }
 
-// Capture reads every source once and composes the snapshot. A battery
-// query that fails becomes an unavailable battery reading with the error.
+// Capture 读取所有数据源并合成一次功率快照；电池查询失败时返回附带错误原因的不可用电池读数。
 func (s *Sources) Capture() *power.Snapshot {
 	battery, err := s.battery()
 	if err != nil {
@@ -62,8 +53,7 @@ func (s *Sources) Capture() *power.Snapshot {
 	return s.read(battery)
 }
 
-// read samples EMI and PawnIO, validates the platform figure's energy unit
-// against EMI and composes the snapshot with battery.
+// read 读取 EMI 与 PawnIO，基于 EMI 交叉校验平台功率的能量单位，并与电池读数共同合成快照。
 func (s *Sources) read(battery *power.BatteryReading) *power.Snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -77,12 +67,11 @@ func (s *Sources) read(battery *power.BatteryReading) *power.Snapshot {
 	return power.Compose(timestamp, elapsed, battery, cpuPackage, platform)
 }
 
-// CPUPackageStatus is StatusAvailable or why EMI cannot supply CPU package
-// power.
+// CPUPackageStatus 返回 StatusAvailable 或 EMI 无法提供 CPU 包功率的原因。
 func (s *Sources) CPUPackageStatus() string { return status(s.emi.reason) }
 
-// PlatformStatus is StatusAvailable or why PawnIO cannot supply platform
-// power; power.ReasonElevationRequired means restarting elevated fixes it.
+// PlatformStatus 返回 StatusAvailable 或 PawnIO 无法提供平台功率的原因；
+// 返回 power.ReasonElevationRequired 表示以管理员身份重启即可读取。
 func (s *Sources) PlatformStatus() string { return status(s.pawnIO.reason) }
 
 func status(reason string) string {
@@ -92,17 +81,14 @@ func status(reason string) string {
 	return reason
 }
 
-// EMIChannels lists the EMI channels of the device in use, or of every
-// device inspected when none carried a package channel. A machine exposing
-// only RAPL channels cannot report input power directly, and this list is
-// how a report shows that.
+// EMIChannels 返回当前所用 EMI 设备的通道列表；若无设备包含封装通道，则返回所有已检查设备的通道。
+// 仅暴露 RAPL 通道的机器无法直接上报整机输入功率，诊断报告通过该列表反映这一硬件事实。
 func (s *Sources) EMIChannels() []string { return slices.Clone(s.emi.discovered) }
 
-// EMIDiscoveryErrors lists the EMI devices that could not be read, each as
-// "path: error".
+// EMIDiscoveryErrors 返回无法读取的 EMI 设备错误列表，每条格式为 "path: error"。
 func (s *Sources) EMIDiscoveryErrors() []string { return slices.Clone(s.emi.errors) }
 
-// Close releases the PawnIO handle. Capture must not be called afterwards.
+// Close 释放 PawnIO 句柄；调用后不得再执行 Capture。
 func (s *Sources) Close() {
 	s.mu.Lock()
 	defer s.mu.Unlock()

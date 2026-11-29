@@ -10,7 +10,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// clockEMI is a package meter drawing a constant power on a fake clock.
+// clockEMI 在模拟时钟上输出恒定功率的模拟 EMI 封装电表。
 type clockEMI struct {
 	clock       *fakeClock
 	start       time.Time
@@ -32,8 +32,7 @@ func (e *clockEMI) measure(string, int, int) (uint64, uint64, error) {
 	return uint64(d.Seconds() * e.pWhPerSec), uint64(d / 100), nil
 }
 
-// fixture builds sources on a fake clock: EMI reads 36 W of CPU package
-// power, and battery packs are read afresh on every capture.
+// fixture 基于模拟时钟构造测试数据源：EMI 恒定上报 36 W 的 CPU 包功率，电池状态在每次采集时重新读取 packs。
 func fixture(clock *fakeClock, packs []wmiBattery, pawn *pawnIOSensor) *Sources {
 	emi := newEMISensor(&clockEMI{clock: clock, start: clock.now(), pWhPerSec: 1e10})
 	s := newSources(func() (*power.BatteryReading, error) { return batteryReading(packs, 57), nil }, emi, pawn)
@@ -188,8 +187,7 @@ func TestDescribe(t *testing.T) {
 	}
 }
 
-// Every reason a source can give has an English text, so the window shows it
-// in either language.
+// 数据源可能返回的每条原因都配有英文译文，确保窗口在中英文界面下都能正确本地化。
 func TestReasonsTranslate(t *testing.T) {
 	t.Cleanup(func() { _ = i18n.Select(i18n.System) })
 	if err := i18n.Select(i18n.English); err != nil {

@@ -11,8 +11,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// The live tests read this machine's sensors and run only with
-// POWERMETER_LIVE=1, so builds and CI never depend on the hardware.
+// 实机测试直接读取本机传感器，仅在设置 POWERMETER_LIVE=1 时运行，避免构建与 CI 依赖特定硬件。
 func live(t *testing.T) {
 	t.Helper()
 	if os.Getenv("POWERMETER_LIVE") != "1" {
@@ -20,8 +19,8 @@ func live(t *testing.T) {
 	}
 }
 
-// TestLiveProbe runs --power-probe for POWERMETER_PROBE_SECONDS (default
-// 10) and writes the report to POWERMETER_PROBE_OUT when set.
+// TestLiveProbe 按 POWERMETER_PROBE_SECONDS（默认 10 秒）执行 --power-probe，
+// 并在设置 POWERMETER_PROBE_OUT 时写出报告。
 func TestLiveProbe(t *testing.T) {
 	live(t)
 	seconds := 10
@@ -44,8 +43,7 @@ func TestLiveProbe(t *testing.T) {
 	t.Log("\n" + report)
 }
 
-// TestLiveCapture checks that every source reports either a figure or a
-// reason once the baselines exist.
+// TestLiveCapture 验证在建立基准后，每个数据源都能返回有效读数或明确的不可用原因。
 func TestLiveCapture(t *testing.T) {
 	live(t)
 	src := New()

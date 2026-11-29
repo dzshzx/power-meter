@@ -9,23 +9,21 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// Tone is the colour intent of one piece of text; the window maps it to a
-// colour, and ToneAccent takes the view's supply-state accent.
+// Tone 表示文本的配色语义；窗口将其映射为具体颜色，ToneAccent 使用当前供电状态的主色调。
 type Tone int
 
 const (
 	ToneInk Tone = iota
-	// ToneMuted is quieter text: captions and estimated supporting figures.
+	// ToneMuted 用于弱化显示的文本，如说明标题和估算辅助数值。
 	ToneMuted
-	// ToneNumericMuted is an estimated headline: lighter than ink, legible
-	// at size.
+	// ToneNumericMuted 用于估算主读数：较主文字稍浅，在大字号下仍清晰易读。
 	ToneNumericMuted
 	ToneAccent
-	// ToneUnavailable is a placeholder with no value: N/A and "--".
+	// ToneUnavailable 用于无有效数值时的占位文本（如 N/A 和 "--"）。
 	ToneUnavailable
 )
 
-// SupplyIcon is the pictogram of the supply state.
+// SupplyIcon 表示供电状态对应的图标类型。
 type SupplyIcon int
 
 const (
@@ -36,30 +34,27 @@ const (
 	IconAlert
 )
 
-// Readout is one piece of text with its tone and tooltip.
+// Readout 表示带配色语义和悬停提示的单条文本读数。
 type Readout struct {
 	Text    string
 	Tone    Tone
 	Tooltip string
 }
 
-// TrendView is the thirty-minute trend of the selected boundary, already
-// labelled; the chart only picks pixel columns and draws.
+// TrendView 表示所选功率边界的 30 分钟走势视图及已本地化的标签；图表组件只需按像素列分桶并绘制。
 type TrendView struct {
 	Series *TrendSeries
-	// AxisLabels are for the left edge, one third, two thirds and the right
-	// edge.
+	// AxisLabels 依次对应左端、三分之一处、三分之二处和右端的坐标轴标签。
 	AxisLabels [4]string
-	// Recorded is the recorded duration while the window fills; empty once
-	// full.
+	// Recorded 在窗口尚未填满时显示已记录时长，填满后为空字符串。
 	Recorded string
-	// PeakLabel is the largest-magnitude reading, empty without data.
+	// PeakLabel 显示绝对值最大的峰值读数，无数据时为空。
 	PeakLabel string
 	Empty     string
 	Tooltip   string
 }
 
-// Rows of the supporting figures, in fixed order.
+// 辅助读数行的固定顺序索引。
 const (
 	BatteryRow = iota
 	CPUPackageRow
@@ -67,8 +62,7 @@ const (
 	WholeSystemRow
 )
 
-// View is everything the window and tray show at one moment, already
-// localized. It carries no colours or controls.
+// View 包含窗口与托盘在某一时刻展示的全部已本地化内容，不含具体颜色或控件实例。
 type View struct {
 	Accent         power.Accent
 	Title          Readout
@@ -80,7 +74,7 @@ type View struct {
 	CurrentCaption string
 	Current        string
 	Percentage     string
-	// BatteryLevel is the charge level, or -1 when unknown.
+	// BatteryLevel 为电池电量百分比，未知时为 -1。
 	BatteryLevel   int
 	BatteryTone    Tone
 	AverageCaption string
@@ -91,19 +85,16 @@ type View struct {
 	PeakValue      string
 	PeakTone       Tone
 	PeakTooltip    string
-	// Rows: battery terminal, CPU package, platform, whole system.
+	// Rows 依次为：电池端净功率、CPU 包功率、平台功率、整机功率。
 	Rows                [4]Readout
 	WholeCaption        string
 	WholeCaptionTooltip string
-	// Diagnostics are measurement reasons only; elevation and startup
-	// notices are the window's.
+	// Diagnostics 仅包含传感器测量不可用原因；提权与启动提示由窗口层负责。
 	Diagnostics []string
-	// ElevationHelps reports that restarting as administrator would make a
-	// missing reading available.
+	// ElevationHelps 表示以管理员身份重启可使当前缺失的读数变为可用。
 	ElevationHelps bool
 	Trend          TrendView
-	// TrayGlyph is empty until the first reading: the tray keeps the app
-	// icon.
+	// TrayGlyph 在首次取得读数前为空，此时托盘保持显示应用图标。
 	TrayGlyph   string
 	TrayTooltip string
 	Updated     string
@@ -111,10 +102,8 @@ type View struct {
 
 const wholeSystemFormula = "外电：平台功率 + 带符号的电池端净功率，未含转换损耗。\n电池供电：电池端放电功率。CPU 包已包含在平台功率内。"
 
-// Session is the meter's display state: the selected mode, the latest
-// snapshot, the statistics history and any sensor failure. Every operation
-// returns the complete view, so the headline, rows, statistics and tray
-// always come from the same reading.
+// Session 维护功率监测的展示状态：当前模式、最新快照、统计历史和传感器异常信息。
+// 每次操作均返回完整的 View，确保主读数、明细行、统计值与托盘出自同一次采集。
 type Session struct {
 	history       History
 	trend         Trend
@@ -127,15 +116,15 @@ type Session struct {
 	wholeBoundary power.Boundary
 }
 
-// NewSession starts a session showing mode.
+// NewSession 创建以 mode 为初始展示模式的会话。
 func NewSession(mode Mode) *Session {
 	return &Session{mode: mode, wholeBoundary: power.EstimatedSystemInput}
 }
 
-// Mode is the selected mode.
+// Mode 返回当前选中的展示模式。
 func (s *Session) Mode() Mode { return s.mode }
 
-// Observe records one reading and appends it to the statistics.
+// Observe 记录一次功率快照并更新统计和走势数据。
 func (s *Session) Observe(snapshot *power.Snapshot) *View {
 	s.latest = snapshot
 	s.failed, s.failure = false, ""
@@ -148,8 +137,7 @@ func (s *Session) Observe(snapshot *power.Snapshot) *View {
 	return s.Render()
 }
 
-// Fail drops the latest reading and the statistics: nothing is known until
-// the next capture. The trend keeps its history and breaks the line here.
+// Fail 在采集失败时清除最新读数和统计窗口，直至下次采集成功；走势保留历史数据并在此处断开折线。
 func (s *Session) Fail(reason string) *View {
 	s.latest = nil
 	s.failed, s.failure = true, reason
@@ -158,8 +146,7 @@ func (s *Session) Fail(reason string) *View {
 	return s.Render()
 }
 
-// SetMode starts new statistics for another mode, seeded with the current
-// reading. Both trend boundaries are always recorded, so the trend stays.
+// SetMode 切换到新模式并重置统计窗口（若已有最新读数则立即写入首条）；两种边界的走势始终同步记录，因此走势图直接保留。
 func (s *Session) SetMode(next Mode) *View {
 	if s.mode != next {
 		s.mode = next
@@ -171,7 +158,7 @@ func (s *Session) SetMode(next Mode) *View {
 	return s.Render()
 }
 
-// Render rebuilds the current view without recording anything.
+// Render 根据当前状态重新生成视图，不记录新的采样数据。
 func (s *Session) Render() *View {
 	switch {
 	case s.latest != nil:
@@ -290,7 +277,7 @@ func (s *Session) failureView() *View {
 	return v
 }
 
-// initialView is shown only until the first capture completes.
+// initialView 仅在首次采集完成前展示。
 func (s *Session) initialView() *View {
 	v := &View{Accent: power.AccentCharging}
 	v.Supply = Readout{Text: i18n.Get("正在读取"), Tone: ToneMuted}
@@ -320,7 +307,7 @@ func (s *Session) idleBoundary() power.Boundary {
 	return s.wholeBoundary
 }
 
-// titleTooltip explains the headline the way its supporting row does.
+// titleTooltip 按对应明细行的方式说明主读数的计算口径。
 func (s *Session) titleTooltip(rows [4]Readout) string {
 	if s.mode == WholeSystem {
 		return i18n.Get(wholeSystemFormula)
@@ -328,8 +315,7 @@ func (s *Session) titleTooltip(rows [4]Readout) string {
 	return rows[BatteryRow].Tooltip
 }
 
-// wholeSystemCaption follows the most recent whole-system reading, because
-// that row's boundary changes with the supply state.
+// wholeSystemCaption 跟随最近一次整机功率读数的边界，因为该行的口径随供电状态变化。
 func (s *Session) wholeSystemCaption(v *View) {
 	v.WholeCaption = i18n.Get(s.wholeBoundary.Label())
 	v.WholeCaptionTooltip = i18n.Get(wholeSystemFormula)
@@ -349,8 +335,7 @@ func diagnostics(snapshot *power.Snapshot, selected *power.Sample) []string {
 			lines = append(lines, i18n.Get(sample.Boundary.Label())+": "+i18n.Diagnostic(sample.UnavailableReason))
 		}
 	}
-	// A whole-system figure missing only because platform power is missing
-	// has already been explained by the platform line.
+	// 若整机功率不可用仅由平台功率不可用导致，则平台行已给出原因，无需重复展示。
 	platform := snapshot.Platform
 	explained := platform != nil && !platform.Available && selected != nil &&
 		selected.UnavailableReason == platform.UnavailableReason
@@ -370,8 +355,7 @@ func (s *Session) statistics(v *View, estimated bool) {
 	duration := s.history.Duration(PeakWindow)
 	v.AverageTooltip = i18n.Format("10 分钟均值 · 有效 {0}", elapsed(coverage))
 	v.PeakTooltip = i18n.Format("5 分钟峰值 · 最近 {0}", elapsed(duration))
-	// A partial window shows how much of it is covered; its value uses the
-	// readings so far.
+	// 窗口尚未填满时显示当前已覆盖时长，数值仍按已有读数计算。
 	if coverage >= AverageWindow-0.000001 {
 		v.AverageCaption = i18n.Get("10 分钟均值")
 	} else {
@@ -392,7 +376,7 @@ func (s *Session) statistics(v *View, estimated bool) {
 	}
 }
 
-// secondsOrMinutes is whole seconds under a minute, then whole minutes.
+// secondsOrMinutes 在不足一分钟时取整秒显示，满一分钟后取整分显示。
 func secondsOrMinutes(seconds float64, secondsKey, minutesKey string) string {
 	if seconds < 60 {
 		return i18n.Format(secondsKey, strconv.Itoa(int(math.Floor(seconds))))
@@ -412,8 +396,7 @@ func electrical(v *View, voltage, current string) {
 	v.Current = current
 }
 
-// elevationHelps: only the elevation-gated platform counter is fixed by
-// restarting.
+// elevationHelps 仅当需要提权的平台功率计数器未取得权限时返回 true。
 func elevationHelps(snapshot *power.Snapshot) bool {
 	p := snapshot.Platform
 	return p != nil && !p.Available && p.UnavailableReason == power.ReasonElevationRequired
@@ -449,8 +432,7 @@ func (s *Session) trendView(v *View, estimated bool) {
 	v.Trend = t
 }
 
-// row shows an unavailable source as N/A with its reason in the tooltip; it
-// is never filled in from a neighbouring boundary.
+// row 将不可用的数据源展示为 N/A 并在悬停提示中附带原因；绝不用相邻边界的数值顶替。
 func row(sample *power.Sample) Readout {
 	if sample == nil {
 		return Readout{Text: "N/A", Tone: ToneUnavailable, Tooltip: i18n.Get("无数据")}
@@ -465,8 +447,7 @@ func row(sample *power.Sample) Readout {
 	return Readout{Text: watts(sample), Tone: tone, Tooltip: i18n.Diagnostic(sample.Source)}
 }
 
-// headlineTone keeps a measured idle headline ink: with no battery flow the
-// grey idle accent would make a valid reading look unavailable.
+// headlineTone 让外接电源未充放电时的实测主读数保持主文字色：灰色的空闲状态色调会让有效读数看起来像不可用。
 func headlineTone(selected *power.Sample, accent power.Accent) Tone {
 	switch {
 	case !selected.IsAvailable():
@@ -480,7 +461,7 @@ func headlineTone(selected *power.Sample, accent power.Accent) Tone {
 	}
 }
 
-// watts formats a figure; estimates always carry the ≈ prefix.
+// watts 格式化功率读数；估算值始终带有 ≈ 前缀。
 func watts(sample *power.Sample) string {
 	if !sample.IsAvailable() {
 		return "N/A"
@@ -492,7 +473,7 @@ func watts(sample *power.Sample) string {
 	return prefix + Number(sample.Watts, 2) + " W"
 }
 
-// trayGlyph is the whole number of watts the tray icon shows.
+// trayGlyph 返回托盘图标上显示的整瓦数文本。
 func trayGlyph(w float64) string {
 	w = math.Abs(w)
 	if w >= 99.5 {

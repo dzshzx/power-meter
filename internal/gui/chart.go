@@ -8,17 +8,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Chart insets inside its element: room for the time axis below and the
-// scale on the right.
+// 图表在容器内的留白：为底部时间轴与右侧刻度留出空间。
 const (
 	chartTop    = 4
 	chartRight  = 30
 	chartBottom = 18
 )
 
-// chart draws the thirty-minute trend in the accent: the mean line over a
-// soft area, faint scale lines and the live point. Missing readings leave
-// gaps; the series and labels come from the session.
+// chart 以强调色绘制 30 分钟趋势图：均值折线、下方柔和渐变区域、淡色刻度线
+// 与当前最新数据点。缺失读数处保留断口；序列数据与标签均来自 session。
 type chart struct {
 	p    *palette
 	view *meter.TrendView
@@ -76,7 +74,7 @@ func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
 	}
 }
 
-// axis labels the window's time at its edges and thirds.
+// axis 在时间窗口的两端及三等分位置绘制时间标签。
 func (ch chart) axis(pt *ui.Painter, plot ui.Rect) {
 	labels := ch.view.AxisLabels
 	for i, text := range labels {
@@ -102,7 +100,7 @@ func (ch chart) empty(pt *ui.Painter, plot ui.Rect) {
 	pt.RichText(plot.X+(plot.W-w)/2, plot.Y+(plot.H-h)/2, 0, s)
 }
 
-// scale draws faint lines at the ticks and their values on the right.
+// scale 绘制淡色水平刻度线，并在右侧标出对应数值。
 func (ch chart) scale(pt *ui.Painter, r, plot ui.Rect, ticks []float64, y func(float64) float32, px float32) {
 	fractional := false
 	for _, t := range ticks {
@@ -133,7 +131,7 @@ func tickLabel(v float64, fractional bool) string {
 	return text
 }
 
-// connectedRuns groups the columns with data into runs the line connects.
+// connectedRuns 将有数据的列分组为多段可连线序列。
 func connectedRuns(buckets []meter.TrendBucket) [][]int {
 	var runs [][]int
 	for i, b := range buckets {
@@ -181,7 +179,7 @@ func (ch chart) run(pt *ui.Painter, plot ui.Rect, buckets []meter.TrendBucket, r
 	pt.StrokePath(&line, 1.6, ch.p.accent)
 }
 
-// snap puts a coordinate on a device pixel, so hairlines stay sharp.
+// snap 将坐标对齐到设备像素边界，使细线保持清晰锐利。
 func snap(pt *ui.Painter, v float32) float32 {
 	s := pt.Scale()
 	return float32(math.Floor(float64(v*s))) / s

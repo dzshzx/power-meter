@@ -7,7 +7,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/i18n"
 )
 
-// fact builds facts from the flags the decision table reads.
+// fact 根据决策表读取的标志位构造 facts。
 func fact(exists, thisCopy, isProtected, enabled, foreign, copyOwned, copyMatches, elevated bool) facts {
 	return facts{
 		task:        state{exists: exists, thisCopy: thisCopy, protected: isProtected, enabled: enabled},
@@ -18,7 +18,7 @@ func fact(exists, thisCopy, isProtected, enabled, foreign, copyOwned, copyMatche
 	}
 }
 
-// steps names what a plan does, in execution order.
+// steps 按执行顺序返回计划包含的操作名称。
 func steps(p plan) string {
 	var s []string
 	for _, step := range []struct {
@@ -192,8 +192,7 @@ func TestOutcome(t *testing.T) {
 	}
 }
 
-// Every notice the package shows is in the language table, and a foreign
-// task's notice translates with the task name kept verbatim.
+// 包内展示的每条提示文案均在多语言表中存在对应译文，且外部任务提示在翻译时保留任务名原文。
 func TestNoticesTranslate(t *testing.T) {
 	t.Cleanup(func() { _ = i18n.Select(i18n.System) })
 	_ = i18n.Select(i18n.English)

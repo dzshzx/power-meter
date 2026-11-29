@@ -6,17 +6,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// smoothing is how far each corner's curve reaches along the sides beyond
-// a circular arc of the same radius, as a fraction of the radius: the
-// continuous corners of ColorOS and iOS, whose curvature grows from the
-// straight side instead of jumping to the arc's.
+// smoothing 表示每个连续圆角沿着边线超出同半径圆弧的比例（相对于圆角半径）：
+// 对应 ColorOS 与 iOS 的连续圆角，其曲率从直线边平滑过渡，而非直接跳变到圆弧曲率。
 const smoothing = 0.6
 
-// curve is the shape of a rectangle's continuous corners: each starts p
-// before its corner along one side and ends p after it along the next,
-// through a cubic, a circular arc of radius R as one cubic, and another
-// cubic. It is the cubic, arc, cubic construction Figma uses for corner
-// smoothing.
+// curve 描述矩形连续圆角的几何参数：每个角在进入顶点前距角点 p 处由直线切入，
+// 依次经过一段三次贝塞尔曲线、一段用单条三次贝塞尔曲线近似的半径为 R 的圆弧，
+// 再经一段三次贝塞尔曲线在出角点后 p 处汇入下一条边。这是 Figma 用于圆角平滑的
+// 三次曲线-圆弧-三次曲线构造法。
 type curve struct{ p, b, c, d, arcLen, R, arc float64 }
 
 func curveOf(r ui.Rect, radius float32) curve {
@@ -41,60 +38,56 @@ func curveOf(r ui.Rect, radius float32) curve {
 
 func rad(deg float64) float64 { return deg * math.Pi / 180 }
 
-// corner is a corner k of a rectangle, with u the way along the side that
-// comes into it and v the way along the side that leaves it, clockwise.
+// corner 表示矩形的角点 k，按顺时针方向以 u 为入边方向、v 为出边方向。
 type corner struct{ kx, ky, ux, uy, vx, vy float64 }
 
-// at is the point u along the side into the corner (back from it when
-// negative) and v along the side out of it.
+// at 返回沿入边前进 u（负值表示退回角点前）、沿出边前进 v 的坐标点。
 func (k corner) at(u, v float64) (float64, float64) {
 	return k.kx + u*k.ux + v*k.vx, k.ky + u*k.uy + v*k.vy
 }
 
-// pt is at as a path takes it.
+// pt 将 at 返回的坐标转换为路径所需的 float32 坐标。
 func (k corner) pt(u, v float64) (float32, float32) {
 	x, y := k.at(u, v)
 	return float32(x), float32(y)
 }
 
-// cornersOf are r's corners clockwise from the top right.
+// cornersOf 按从右上角开始的顺时针顺序返回矩形 r 的四个角点。
 func cornersOf(r ui.Rect) [4]corner {
 	x0, y0, x1, y1 := float64(r.X), float64(r.Y), float64(r.X+r.W), float64(r.Y+r.H)
 	return [4]corner{
-		{x1, y0, 1, 0, 0, 1},   // top right: along the top, then down
-		{x1, y1, 0, 1, -1, 0},  // bottom right
-		{x0, y1, -1, 0, 0, -1}, // bottom left
-		{x0, y0, 0, -1, 1, 0},  // top left
+		{x1, y0, 1, 0, 0, 1},   // 右上角：先沿顶边向右，再向下
+		{x1, y1, 0, 1, -1, 0},  // 右下角
+		{x0, y1, -1, 0, 0, -1}, // 左下角
+		{x0, y0, 0, -1, 1, 0},  // 左上角
 	}
 }
 
-// trace adds the curve round k to path, which stands at k.at(-p, 0); it
-// ends at k.at(0, p).
+// trace 向 path 追加角点 k 的连续圆角曲线：起点位于 k.at(-p, 0)，终点位于 k.at(0, p)。
 func (cv curve) trace(path *ui.Path, k corner) {
 	p, b, c, d, arcLen := cv.p, cv.b, cv.c, cv.d, cv.arcLen
 	a := 2 * b
-	// The cubic from the side into the arc.
+	// 从入边平滑切入圆弧的三次贝塞尔曲线段。
 	c1x, c1y := k.pt(-p+a, 0)
 	c2x, c2y := k.pt(-p+a+b, 0)
 	ax, ay := k.at(-p+a+b+c, d)
 	f := func(v float64) float32 { return float32(v) }
 	path.CubeTo(c1x, c1y, c2x, c2y, f(ax), f(ay))
-	// The circular arc, as one cubic.
+	// 以单段三次贝塞尔曲线近似的圆弧段。
 	ex, ey := k.at(-p+a+b+c+arcLen, d+arcLen)
 	cx, cy := k.at(-cv.R, cv.R)
 	k4 := 4.0 / 3 * math.Tan(rad(cv.arc)/4)
 	t1x, t1y := tangent(ax-cx, ay-cy, k.ux+k.vx, k.uy+k.vy)
 	t2x, t2y := tangent(ex-cx, ey-cy, k.ux+k.vx, k.uy+k.vy)
 	path.CubeTo(f(ax+k4*t1x), f(ay+k4*t1y), f(ex-k4*t2x), f(ey-k4*t2y), f(ex), f(ey))
-	// The cubic from the arc into the next side.
+	// 从圆弧平滑切出到下一条边的三次贝塞尔曲线段。
 	c3x, c3y := k.pt(-p+a+b+c+arcLen+d, d+arcLen+c)
 	c4x, c4y := k.pt(0, p-a)
 	endx, endy := k.pt(0, p)
 	path.CubeTo(c3x, c3y, c4x, c4y, endx, endy)
 }
 
-// tangent is the radius vector (x, y) turned a quarter, to point the way
-// the path goes (along dx, dy).
+// tangent 将半径向量 (x, y) 旋转 90 度，使其指向路径前进方向 (dx, dy)。
 func tangent(x, y, dx, dy float64) (float64, float64) {
 	tx, ty := -y, x
 	if tx*dx+ty*dy < 0 {
@@ -103,8 +96,8 @@ func tangent(x, y, dx, dy float64) (float64, float64) {
 	return tx, ty
 }
 
-// squircle adds a rectangle with continuous corners of radius to path,
-// clockwise from the top-left corner's end.
+// squircle 向 path 追加带连续圆角（半径为 radius）的矩形闭合轮廓，
+// 从左上角圆角终点起顺时针绘制。
 func squircle(path *ui.Path, r ui.Rect, radius float32) {
 	cv := curveOf(r, radius)
 	ks := cornersOf(r)
@@ -116,29 +109,23 @@ func squircle(path *ui.Path, r ui.Rect, radius float32) {
 	path.Close()
 }
 
-// The window draws its squircles in pieces. A path is drawn through a mask
-// of its bounds, kept in the atlas the process shares with the glyphs,
-// which grows to twice the masks it holds and never shrinks: the panel's
-// fill and outline as whole paths grow it to 4096×4096, 16 MB, and even a
-// side's edge as a path, a pixel wide, takes a shelf of the atlas as tall.
-// So only the corners are paths, each of the square its curve takes; the
-// pixels between them are rectangles, which take no mask, those the
-// straight edges cover in part drawn with the alpha of how much they
-// cover. The pieces meet on pixel boundaries, so each pixel is covered by
-// one of them, as the whole path would cover it.
+// 窗口分段绘制超椭圆圆角矩形。路径渲染会按其包围盒生成掩码并缓存在与字形共享的
+// 进程级图集中，且该图集只增不缩：若将整个面板的填充与描边作为完整路径绘制，图集会
+// 涨到 4096×4096（16 MB）；即便只把单条边当作 1 像素宽的路径绘制，也会占满整层高度的
+// 图集空间。因此仅四个角点使用路径绘制（各自限定在曲线所在的小方块内），其余直线与边缘
+// 部分则改用无需掩码的纯矩形填充，非整像素边缘按像素覆盖比例折算 alpha。各分块严格
+// 对齐像素边界衔接，像素覆盖效果与完整路径一致。
 
-// grid is where a squircle's pieces meet, in DIPs on device pixels: the
-// corners' squares end at the seams xl, xr, yt and yb, and the edges' part
-// pixels at ix0, ix1, iy0 and iy1.
+// grid 记录分段超椭圆圆角矩形在设备像素网格上的接缝坐标（单位为 DIP）：
+// 四个角方块止于接缝 xl、xr、yt、yb，各边缘的非整像素边界位于 ix0、ix1、iy0、iy1。
 type grid struct {
 	x0, y0, x1, y1     float32
 	xl, xr, yt, yb     float32
 	ix0, ix1, iy0, iy1 float32
 }
 
-// gridOf places the seams of r, whose corners take p along each side, at
-// scale device pixels a DIP; false when the corners leave no whole pixel
-// between them.
+// gridOf 按每 DIP 对应 scale 个设备像素的比例计算矩形 r（圆角沿边占长 p）的接缝坐标；
+// 若四角之间没有整像素空间，则返回 false。
 func gridOf(r ui.Rect, p float64, scale float32) (grid, bool) {
 	s := float64(scale)
 	up := func(v float64) float32 { return float32(math.Ceil(v*s-1e-4) / s) }
@@ -152,8 +139,7 @@ func gridOf(r ui.Rect, p float64, scale float32) (grid, bool) {
 	return g, g.xl <= g.xr && g.yt <= g.yb
 }
 
-// seams are how far corner i's square reaches along the side into it and
-// along the side out of it (cornersOf's order).
+// seams 返回角点 i（按 cornersOf 顺序）所在方块沿入边与出边各自延伸的距离。
 func (g grid) seams(i int) (into, out float64) {
 	right, top := float64(g.x1-g.xr), float64(g.yt-g.y0)
 	bottom, left := float64(g.y1-g.yb), float64(g.xl-g.x0)
@@ -168,8 +154,7 @@ func (g grid) seams(i int) (into, out float64) {
 	return top, left
 }
 
-// piece adds corner k's piece of the outline to path: from into back along
-// the side into it, round its curve, to out along the side out of it.
+// piece 向 path 追加角点 k 的局部轮廓：从入边退回 into 处起，经圆角曲线到达出边 out 处。
 func (cv curve) piece(path *ui.Path, k corner, into, out float64) {
 	path.MoveTo(k.pt(-into, 0))
 	path.LineTo(k.pt(-cv.p, 0))
@@ -177,8 +162,7 @@ func (cv curve) piece(path *ui.Path, k corner, into, out float64) {
 	path.LineTo(k.pt(0, out))
 }
 
-// fillSquircle fills r with continuous corners of radius, as squircle
-// outlines it.
+// fillSquircle 填充带连续圆角（半径为 radius）的矩形 r，轮廓与 squircle 一致。
 func fillSquircle(pt *ui.Painter, r ui.Rect, radius float32, color ui.Color) {
 	cv := curveOf(r, radius)
 	g, ok := gridOf(r, cv.p, pt.Scale())
@@ -196,20 +180,19 @@ func fillSquircle(pt *ui.Painter, r ui.Rect, radius float32, color ui.Color) {
 		path.Close()
 		pt.FillPath(&path, color)
 	}
-	// Whole pixels: the middle, from the top's to the bottom's, and the
-	// sides between the corners.
+	// 整像素区域：中间主矩形（顶到底）与四角之间的左右侧条带。
 	fillPixels(pt, g.xl, g.iy0, g.xr, g.iy1, color)
 	fillPixels(pt, g.ix0, g.yt, g.xl, g.yb, color)
 	fillPixels(pt, g.xr, g.yt, g.ix1, g.yb, color)
-	// The edges' pixels the shape covers in part.
+	// 四条边上被部分覆盖的边缘像素。
 	fillBand(pt, g.xl, g.y0, g.xr, g.iy0, color)
 	fillBand(pt, g.xl, g.iy1, g.xr, g.y1, color)
 	fillBand(pt, g.x0, g.yt, g.ix0, g.yb, color)
 	fillBand(pt, g.ix1, g.yt, g.x1, g.yb, color)
 }
 
-// strokeSquircle outlines r with continuous corners of radius, width DIPs
-// wide on the outline squircle makes, in the pieces fillSquircle fills.
+// strokeSquircle 沿 squircle 轮廓以宽度 width（单位 DIP）描边连续圆角矩形 r，
+// 分块方式与 fillSquircle 相同。
 func strokeSquircle(pt *ui.Painter, r ui.Rect, radius, width float32, color ui.Color) {
 	cv := curveOf(r, radius)
 	g, ok := gridOf(r, cv.p, pt.Scale())
@@ -226,7 +209,7 @@ func strokeSquircle(pt *ui.Painter, r ui.Rect, radius, width float32, color ui.C
 		cv.piece(&path, k, into, out)
 		pt.StrokePath(&path, width, color)
 	}
-	// The sides between the corners, as their strokes would cover them.
+	// 四角之间的直边描边，与角部描边无缝衔接。
 	h := width / 2
 	fillBand(pt, g.xl, g.y0-h, g.xr, g.y0+h, color)
 	fillBand(pt, g.xl, g.y1-h, g.xr, g.y1+h, color)
@@ -234,16 +217,15 @@ func strokeSquircle(pt *ui.Painter, r ui.Rect, radius, width float32, color ui.C
 	fillBand(pt, g.x1-h, g.yt, g.x1+h, g.yb, color)
 }
 
-// fillPixels fills a rectangle on pixel boundaries, without a mask.
+// fillPixels 填充对齐到像素边界的矩形，不占用图集掩码。
 func fillPixels(pt *ui.Painter, x0, y0, x1, y1 float32, color ui.Color) {
 	if x1 > x0 && y1 > y0 {
 		pt.Fill(ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, color, 0)
 	}
 }
 
-// fillBand fills a rectangle off pixel boundaries without a mask: in
-// rectangles of whole pixels, each with the alpha of how much of its
-// pixels the band covers.
+// fillBand 不用掩码填充非像素对齐的细条带：拆分为整像素对齐的矩形，
+// 按该条带覆盖对应像素的比例调整 alpha。
 func fillBand(pt *ui.Painter, x0, y0, x1, y1 float32, color ui.Color) {
 	s := pt.Scale()
 	for _, x := range spans(x0, x1, s) {
@@ -255,19 +237,18 @@ func fillBand(pt *ui.Painter, x0, y0, x1, y1 float32, color ui.Color) {
 	}
 }
 
-// span is a run of device pixels, in DIPs, and how much of each a range
-// covers.
+// span 表示一段设备像素区间（以 DIP 计）及目标范围对其的覆盖比例。
 type span struct{ from, to, cover float32 }
 
-// spans are the pixels of v0 to v1 at scale device pixels a DIP: the one
-// it covers in part at each end and the whole ones between.
+// spans 计算在每 DIP 对应 scale 个设备像素下，v0 到 v1 跨越的像素区间：
+// 两端可能被部分覆盖的像素，以及中间完整覆盖的像素段。
 func spans(v0, v1, scale float32) [3]span {
 	s := float64(scale)
 	a, b := float64(v0)*s, float64(v1)*s
 	px := func(v float64) float32 { return float32(v / s) }
 	lo, hi := math.Ceil(a-1e-4), math.Floor(b+1e-4)
 	if hi < lo {
-		// Within one pixel.
+		// 落在同一个像素内部。
 		p := math.Floor(a)
 		return [3]span{{px(p), px(p + 1), float32(b - a)}}
 	}
@@ -278,15 +259,14 @@ func spans(v0, v1, scale float32) [3]span {
 	}
 }
 
-// shape fills an element's box with continuous corners, as its background.
+// shape 用连续圆角填充元素矩形区域，作为背景绘制回调。
 func shape(color ui.Color, radius float32) func(*ui.Painter, ui.Rect) {
 	return func(pt *ui.Painter, r ui.Rect) {
 		fillSquircle(pt, r, radius, color)
 	}
 }
 
-// outlined fills an element's box with continuous corners and outlines it
-// with a hairline, as a popover's surface.
+// outlined 用连续圆角填充元素矩形区域并绘制 1 像素细边线，用于浮层表面。
 func outlined(fill, line ui.Color, radius float32) func(*ui.Painter, ui.Rect) {
 	return func(pt *ui.Painter, r ui.Rect) {
 		fillSquircle(pt, r, radius, fill)

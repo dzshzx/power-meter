@@ -11,8 +11,7 @@ import (
 	"strings"
 )
 
-// runSmoke runs the built program's command-line routes, none of which may
-// open a window or ask for UAC.
+// runSmoke 运行已构建程序的各命令行入口，确保均不会弹出窗口或请求 UAC。
 func runSmoke(args []string) error {
 	fs := flag.NewFlagSet("smoke", flag.ContinueOnError)
 	exe := fs.String("exe", "", "PowerMeter.exe to test")
@@ -136,7 +135,7 @@ func smokeSelfTest(exe, work string) error {
 	return nil
 }
 
-// checkImage decodes a PNG; a non-zero width must match.
+// checkImage 解码 PNG 图片；若 width 非零则校验宽度须与之匹配。
 func checkImage(path string, width int) error {
 	f, err := os.Open(path)
 	if err != nil {

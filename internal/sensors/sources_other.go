@@ -8,11 +8,10 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// reasonWindowsOnly is every source's reason off Windows.
+// reasonWindowsOnly 是非 Windows 平台上所有数据源的不可用原因。
 const reasonWindowsOnly = "此数据源仅在 Windows 上可用"
 
-// New returns sources whose every figure is unavailable: the battery, EMI
-// and PawnIO interfaces exist only on Windows.
+// New 返回所有读数均不可用的数据源实例：电池、EMI 和 PawnIO 接口仅存在于 Windows 平台。
 func New() *Sources {
 	battery := func() (*power.BatteryReading, error) { return nil, errors.New(reasonWindowsOnly) }
 	return newSources(battery, &emiSensor{reason: reasonWindowsOnly, packageIndex: -1},

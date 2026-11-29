@@ -20,8 +20,7 @@ func noPlatform() *power.Sample {
 	return power.Unsupported(power.Platform, power.ReasonElevationRequired)
 }
 
-// feed records seconds 0..seconds of the whole boundary; a false second is
-// an N/A reading.
+// feed 向整机边界写入第 0..seconds 秒的测试数据；返回 false 的秒记为 N/A。
 func feed(seconds int, watts func(int) (float64, bool)) *Trend {
 	var trend Trend
 	for second := 0; second <= seconds; second++ {
@@ -81,7 +80,7 @@ func TestNegativePeakFollowsTheStatisticRule(t *testing.T) {
 func TestMissingReadingsLeaveGaps(t *testing.T) {
 	series := feed(1800, func(s int) (float64, bool) { return 20, s < 600 || s >= 780 }).Series(WholeSystem)
 	buckets := series.Buckets(300)
-	// Six seconds per column: columns 100..129 hold only N/A readings.
+	// 每列 6 秒：第 100..129 列内全部为 N/A 读数。
 	inside := true
 	for i := 101; i < 129; i++ {
 		inside = inside && !buckets[i].HasData

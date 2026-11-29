@@ -18,7 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// recorder is a model whose actions record what the window asked for.
+// recorder 封装测试用模型，记录窗口发出的各项操作请求。
 type recorder struct {
 	model     Model
 	modes     []meter.Mode
@@ -80,8 +80,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 			if tt.HasText(restart) != wantNotice {
 				t.Errorf("%s: the restart action belongs to the elevation-gated notice", scenario)
 			}
-			// The headline's boundary shows once, in the hero card; the rows
-			// repeat only the three supporting figures.
+			// 主读数的功率边界只在顶部主卡片显示一次，下方列表仅展示其余三项辅助数据。
 			for _, name := range []string{i18n.Get("电池端净功率"), i18n.Get("CPU 包功率"), i18n.Get("平台功率"), m.View.WholeCaption} {
 				if n := count(tt.Texts(), name); n != 1 {
 					t.Errorf("%s: %q shows %d times: %q", scenario, name, n, tt.Texts())
@@ -99,9 +98,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 	})
 }
 
-// assertFits checks that every text lies inside the window, above the
-// footer unless it is in it, and overlaps no other text: the fixed section
-// heights hold their content.
+// assertFits 检查所有文本均位于窗口边界之内且互不重叠，以验证固定区域高度足以容纳内容。
 func assertFits(t *testing.T, scenario string, tt *ui.Tester) {
 	t.Helper()
 	type box struct {
@@ -128,7 +125,7 @@ func assertFits(t *testing.T, scenario string, tt *ui.Tester) {
 	}
 }
 
-// contains: a labelled container, as the segmented track, holds its texts.
+// contains 判断外层带标签容器（如分段切换轨道）是否完全包含内层文本矩形。
 func contains(a, b ui.Rect) bool {
 	return a.X <= b.X && a.Y <= b.Y && a.X+a.W >= b.X+b.W && a.Y+a.H >= b.Y+b.H
 }
@@ -217,7 +214,7 @@ func TestElevatedWindowOffersNoRestart(t *testing.T) {
 	}
 }
 
-// startupEnabled is the notice after the switch turned startup on.
+// startupEnabled 为开启自启后展示的确认提示文案。
 const startupEnabled = "已启用开机自启：登录后以管理员权限运行受保护副本，在托盘显示。"
 
 func TestNoticeWarnsUnlessItOnlyConfirms(t *testing.T) {
@@ -283,8 +280,8 @@ func TestTrayIcons(t *testing.T) {
 	}
 }
 
-// TestTrayIconRedrawsEachReading: each tray image is the one a renderer of
-// its own draws, also after other readings were drawn before it.
+// TestTrayIconRedrawsEachReading 验证每次重绘的托盘图标都与独立渲染器新绘的结果完全一致，
+// 不会受到此前绘制过其他读数的影响。
 func TestTrayIconRedrawsEachReading(t *testing.T) {
 	for _, c := range []struct {
 		glyph  string
@@ -298,9 +295,8 @@ func TestTrayIconRedrawsEachReading(t *testing.T) {
 	}
 }
 
-// previewRecorder is the recorder for a preview: a fixture scenario, or
-// the charging window with the settings popover open ("settings") or a
-// confirmed startup change ("startup").
+// previewRecorder 返回用于生成预览图的 recorder：对应预设场景，或加载充电场景并
+// 打开设置浮层（"settings"）、展示自启确认提示（"startup"）。
 func previewRecorder(scenario string) *recorder {
 	switch scenario {
 	case "settings":
@@ -316,11 +312,9 @@ func previewRecorder(scenario string) *recorder {
 	return newRecorder(scenario)
 }
 
-// TestPreviews writes every scenario in both languages and appearances at
-// two scales to $POWERMETER_PREVIEW_DIR, for review beside the previous
-// release's captures. The faces are embedded, so a run on Linux draws the
-// same MiSans as Windows; without them the previews would not show the
-// shipped look, so the test refuses to run.
+// TestPreviews 将全部场景按双语、深浅外观与两档缩放输出到 $POWERMETER_PREVIEW_DIR，
+// 以便与上一版本截图对比评审。需要预先嵌入 MiSans 字体，使 Linux 下也能绘出与 Windows
+// 一致的字体效果；未嵌入字体时直接报错，防止产出失真预览。
 func TestPreviews(t *testing.T) {
 	dir := os.Getenv("POWERMETER_PREVIEW_DIR")
 	if dir == "" {

@@ -16,11 +16,9 @@ import (
 
 const releaseURL = "https://github.com/dzshzx/power-meter/releases/download/"
 
-// runVerify downloads a published release and checks it as a user gets it:
-// the asset set and checksums, the executable's version and that it asks
-// for no elevation, the command-line smoke, and that the notices asset is
-// what the executable exports. It writes verification.json and a screenshot
-// of the window beside the downloads.
+// runVerify 下载已发布的版本并按用户视角进行核验：校验资产集合与校验和、
+// 检查可执行文件版本号及清单不请求提权、执行命令行冒烟测试，并核对发布的许可声明
+// 与程序导出的内容一致。最终在下载目录旁生成 verification.json 与窗口截图。
 func runVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
 	version := fs.String("version", "", "published version X.Y.Z")
@@ -93,9 +91,8 @@ func download(url, path string) error {
 	return f.Close()
 }
 
-// checkAsInvoker checks that the embedded manifest requests no elevation:
-// the program runs with the token it is started with and asks for UAC once
-// on its own.
+// checkAsInvoker 检查嵌入的应用程序清单不请求提权：程序应按启动时的令牌运行，
+// 并在需要时由自身发起一次 UAC 请求。
 func checkAsInvoker(exe string) error {
 	data, err := os.ReadFile(exe)
 	if err != nil {

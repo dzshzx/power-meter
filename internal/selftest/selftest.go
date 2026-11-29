@@ -1,8 +1,7 @@
-// Package selftest is the release smoke test of the built executable
-// (--self-test). The rules themselves are unit-tested in their packages;
-// these cases only check that the shipped binary carries and wires them.
+// Package selftest 实现发布版可执行文件的冒烟自检（--self-test）。
+// 具体业务规则由各包单元测试覆盖，此处仅核验编译出的程序是否正确包含并串联各模块。
 //
-// Core holds the cases that need no window. Other packages add theirs:
+// Core 包含不依赖窗口的检查项，其他包可追加自己的检查项：
 //
 //	report, passed := selftest.Run(append(selftest.Core(), windowCases...))
 package selftest
@@ -17,7 +16,7 @@ import (
 	thirdparty "github.com/dzshzx/power-meter/third_party"
 )
 
-// Case is one named check.
+// Case 表示一项带名称的自检用例。
 type Case struct {
 	Name string
 	Pass func() bool
@@ -25,9 +24,8 @@ type Case struct {
 
 const newline = "\n"
 
-// Run runs the cases in order and returns the report, one PASS or FAIL line
-// per case and a summary, and whether every case passed. A case that panics
-// fails.
+// Run 按顺序执行检查项并返回报告文本及是否全部通过。
+// 报告中每项占一行（PASS 或 FAIL）并在末尾附汇总；发生 panic 的用例视为失败。
 func Run(cases []Case) (string, bool) {
 	var b strings.Builder
 	failures := 0
@@ -57,8 +55,7 @@ func passes(c Case) (ok bool) {
 	return c.Pass()
 }
 
-// Core is the cases that need no window: the command line routes, and the
-// embedded IntelMSR module and notices are the ones NOTICE.md describes.
+// Core 返回不依赖窗口的检查项：命令行路由解析，以及内嵌的 IntelMSR 模块和第三方声明与 NOTICE.md 一致。
 func Core() []Case {
 	return []Case{
 		{"command line parser routes and rejects arguments", commandLine},

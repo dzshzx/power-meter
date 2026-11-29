@@ -9,9 +9,8 @@ import (
 	"github.com/egoist/mygo"
 )
 
-// The tray's menu: the window, the display mode, logon startup, the
-// language and exit. Labels hold translation keys in the item IDs, so a
-// language change relabels them.
+// buildTray 构建托盘图标与右键菜单（显示窗口、功率显示口径、开机自启、语言、退出）。
+// 菜单项 ID 中保存了翻译键，切换语言时可直接按 ID 更新文案。
 func (a *app) buildTray() {
 	radio := func(id string, mode meter.Mode) *mygo.MenuItem {
 		return &mygo.MenuItem{ID: id, Label: i18n.Get(id), Type: mygo.MenuItemRadio, Checked: a.model.Mode == mode,
@@ -31,7 +30,7 @@ func (a *app) buildTray() {
 		{ID: "autostart", Label: i18n.Get("开机自启（登录后）"), Type: mygo.MenuItemCheckbox,
 			Checked: a.model.Autostart.Checked, Disabled: !a.model.Autostart.Enabled,
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
-				// The item toggled itself; the startup state decides.
+				// 菜单项已被点击自动反选；实际选中状态以开机自启当前状态为准。
 				a.setStartup(!a.model.Autostart.Checked)
 				item.SetChecked(a.model.Autostart.Checked)
 			}},
@@ -49,8 +48,7 @@ func (a *app) buildTray() {
 	}
 	a.tray = tray
 	tray.OnClick(a.show)
-	// The menu shows on a right click only, so a left click restores the
-	// window.
+	// 仅在右键点击时弹出菜单，使左键点击专注于恢复窗口。
 	tray.OnRightClick(func() {
 		tray.SetMenu(a.menu)
 		tray.PopUpMenu()
@@ -81,8 +79,7 @@ func (a *app) translateMenu() {
 	a.checkMenu()
 }
 
-// updateTray shows the view's figures and text; the icon is drawn again only
-// when its glyph or colour changes.
+// updateTray 刷新托盘图标与提示文案；仅当图标文字或配色变化时重绘图标。
 func (a *app) updateTray() {
 	if a.tray == nil {
 		return
@@ -95,7 +92,7 @@ func (a *app) updateTray() {
 	a.tray.SetToolTip(trayTooltip(v.TrayTooltip))
 }
 
-// trayTooltip fits the notification area's 63 UTF-16 units.
+// trayTooltip 将提示文案截断在通知区域上限（63 个 UTF-16 码元）以内。
 func trayTooltip(s string) string {
 	if s == "" {
 		s = i18n.AppName()
