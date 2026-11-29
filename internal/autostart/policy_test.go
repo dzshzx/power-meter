@@ -218,7 +218,7 @@ func TestNoticesTranslate(t *testing.T) {
 	if title != "Replace startup application" || !strings.Contains(question, `C:\A\PowerMeter.exe`) || !strings.Contains(question, `D:\B\PowerMeter.exe`) {
 		t.Errorf("confirmation: %q %q", title, question)
 	}
-	if s := describe(state{}, false, name); s.Tooltip != i18n.Get("以当前 Windows 用户登录后，从仅管理员可写的受保护副本以管理员权限运行并留在托盘。移动程序后需重新启用。") || !strings.HasPrefix(s.Tooltip, "Run elevated") {
+	if s := describe(state{}, false, name); s.Tooltip != i18n.Get("当前 Windows 账号登录后自动以管理员权限启动，并常驻托盘（运行仅管理员可写的受保护副本）。移动程序位置后需重新启用。") || !strings.HasPrefix(s.Tooltip, "Run elevated") {
 		t.Errorf("tooltip follows the language: %q", s.Tooltip)
 	}
 }

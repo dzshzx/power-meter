@@ -109,8 +109,8 @@ func TestWholeSystem(t *testing.T) {
 		t.Error("missing battery reading is unsupported")
 	}
 	noBattery := NewBatteryReading()
-	noBattery.StatusUnavailableReason = "本机没有活动电池"
-	if r = whole(platform, noBattery); r.Available || r.UnavailableReason != "本机没有活动电池" {
+	noBattery.StatusUnavailableReason = "本机未检测到可用电池"
+	if r = whole(platform, noBattery); r.Available || r.UnavailableReason != "本机未检测到可用电池" {
 		t.Errorf("no active battery preserves its status reason: %+v", r)
 	}
 	if r = whole(platform, NewBatteryReading()); r.UnavailableReason != "电池状态不可用" {

@@ -89,7 +89,7 @@ func deriveWholeSystem(platform *Sample, battery *BatteryReading) *Sample {
 	}
 	estimated := platform.Watts + battery.PowerWatts
 	if math.IsNaN(estimated) || math.IsInf(estimated, 0) {
-		return Unsupported(EstimatedSystemInput, "估算结果不是有限数值")
+		return Unsupported(EstimatedSystemInput, "估算数值无效")
 	}
 	if estimated < 0 {
 		return Unsupported(EstimatedSystemInput, "估算结果为负，数据边界或采样窗口不一致")

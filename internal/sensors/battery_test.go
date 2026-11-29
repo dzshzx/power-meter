@@ -62,7 +62,7 @@ func TestRates(t *testing.T) {
 		// Offline without a direction: calling that a measured zero would
 		// fabricate a whole-system reading.
 		{name: "offline battery without a direction is unavailable", state: power.BatteryDirectionUnknown,
-			charge: unknown, discharge: unknown, voltage: 12000, reason: "离线状态下电池方向不明", voltageOK: true, volts: 12},
+			charge: unknown, discharge: unknown, voltage: 12000, reason: "未插电时无法判断电池充放电方向", voltageOK: true, volts: 12},
 		{name: "contradictory flags have no rate", state: power.SupplyInconsistent, charge: 1000, discharge: 1000,
 			reason: "电池供电标志互相矛盾"},
 		{name: "no status has no rate", state: power.SupplyUnavailable, reason: "电池速率不可用"},
@@ -97,7 +97,7 @@ func TestBatteryAggregation(t *testing.T) {
 	unavailable := combineReadings(nil)
 	assignSystemPercentage(unavailable, 64)
 	if unavailable.Profile().StateText != "BATTERY UNAVAILABLE" || unavailable.Percentage != -1 ||
-		unavailable.StatusUnavailableReason != "本机没有活动电池" || unavailable.RateUnavailableReason != "电池状态不可用" {
+		unavailable.StatusUnavailableReason != "本机未检测到可用电池" || unavailable.RateUnavailableReason != "电池状态不可用" {
 		t.Errorf("missing active battery is not labelled on battery: %+v", unavailable)
 	}
 

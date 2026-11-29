@@ -65,7 +65,7 @@ type Sample struct {
 // finite.
 func FromValue(boundary Boundary, kind Kind, watts float64, source string, window time.Duration) *Sample {
 	if math.IsNaN(watts) || math.IsInf(watts, 0) {
-		return Unsupported(boundary, "采样结果不是有限数值")
+		return Unsupported(boundary, "采样数值无效")
 	}
 	return &Sample{Available: true, Boundary: boundary, Kind: kind, Watts: watts, Source: source, Window: window}
 }

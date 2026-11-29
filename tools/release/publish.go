@@ -69,7 +69,7 @@ func releaseVersion(tags, headTags []string, published func() ([]string, error),
 			return fits(head, "resuming "+headTag+": the tag is on this commit but its Release is not published")
 		}
 		if !dryRun {
-			return "", "", fmt.Errorf("这个提交已发过版：it is %s and its Release is published", headTag)
+			return "", "", fmt.Errorf("这个提交已发过版（tag 为 %s，对应 Release 已发布）", headTag)
 		}
 		note = headTag + " is already released from this commit; the dry run previews the next bump. "
 	}

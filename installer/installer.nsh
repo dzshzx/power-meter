@@ -23,7 +23,7 @@ LangString PM_OLD_VERSION ${LANG_SIMPCHINESE} "已安装旧版功率计（1.5 �
 LangString PM_COPY_NOT_UPDATED ${LANG_SIMPCHINESE} "开机自启仍运行受保护副本中的旧版本。以管理员身份打开功率计即可更新。"
 LangString PM_CLEANUP_FAILED ${LANG_SIMPCHINESE} "无法删除此安装的自启任务。卸载已停止，请以管理员身份关闭开机自启后重试。"
 LangString PM_COPY_REMAINS ${LANG_SIMPCHINESE} "自启任务已删除，但 Program Files\Power Meter\autostart 下的受保护副本需要管理员权限才能删除。它不会再自动运行。"
-LangString PM_FOREIGN_TASK ${LANG_SIMPCHINESE} "任务计划程序库根目录中名为 PowerMeter.Logon. 加你的用户 SID 的任务不属于功率计，已保留未改，卸载继续进行。如不再需要，请在“任务计划程序”（taskschd.msc）中删除。"
+LangString PM_FOREIGN_TASK ${LANG_SIMPCHINESE} "任务计划程序库根目录下存在同名任务（PowerMeter.Logon.<你的用户 SID>），但它不属于功率计，已原样保留，卸载将继续。如不再需要，请在“任务计划程序”（taskschd.msc）中删除。"
 !endif
 
 ; The installer stops while Power Meter 1.5 or earlier is installed. Its

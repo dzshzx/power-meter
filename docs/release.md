@@ -18,7 +18,7 @@ gh workflow run release.yml --ref master -f bump=patch
 - `bump`：`patch`（默认）、`minor` 或 `major`。默认 patch；minor（有用户能感知的新能力）与
   major（含 0.x→1.0）须先经维护者确认。内部重构、目录搬迁、删兼容层不算破坏性变更。
 - `dry_run`：默认 `false`。设为 `true` 时可在任意分支运行，完整构建和核对，但不打 tag、不发布；
-  运行摘要列出将要发布的版本、源提交和各资产的 SHA-256。
+  运行摘要列出将要发布的版本、源提交和各发布文件的 SHA-256。
 - `gate`：默认 `false`，不跑检查，直接构建、发布：每个提交合入时已过 `wt land` 的检查，手动触发的
   `Windows validation` 也跑全套。设为 `true`（`-f gate=true`）时先跑检查，没过就不发布。
 
@@ -33,11 +33,11 @@ gh workflow run release.yml --ref master -f bump=patch
    （`scripts/check.sh` 与 Windows 上的 Go 测试），没打开时传 `skip_gate` 跳过这两样。发版时它在构建前用
    `go run ./tools/release set-version` 把新版本写进构建作业自己检出的 `mygo.json`；测试的检出保持仓里
    的占位版本。
-3. `tools/release package` 生成便携 EXE、当前用户安装包、第三方通知与对应源码包，每个资产旁各带
-   一个 `.sha256` 校验文件，全部放在一个只放发布资产的目录里，并核对 EXE 的文件版本是新版本、
+3. `tools/release package` 生成便携 EXE、当前用户安装包、第三方声明与对应源码包，每个发布文件旁各带
+   一个 `.sha256` 校验文件，全部放在一个只放发布文件的目录里，并核对 EXE 的文件版本是新版本、
    每个校验文件都对、源码包是 `third_party/NOTICE.md` 固定的那一份。
 4. `tools/release publish` 写运行摘要；非 dry_run 时依次：删掉同名的旧草稿 Release，建含全部
-   资产的草稿，经 GitHub API 在该提交上打附注 tag `vX.Y.Z`（tag 已指向本提交就跳过，指向别的提交
+   发布文件的草稿，经 GitHub API 在该提交上打附注 tag `vX.Y.Z`（tag 已指向本提交就跳过，指向别的提交
    就失败），最后发布草稿；Release 说明写明 `source_commit`。
 
 ## 版本号
@@ -67,11 +67,11 @@ Release 完成后，在 Windows 交互桌面上从本仓库 checkout 复验公�
 go run ./tools/release verify -version X.Y.Z -out <空目录>
 ```
 
-它下载该版本全部资产，核对每个资产的 `.sha256` 文件、EXE 文件版本、`asInvoker`、冒烟测试、导出的
-通知与发布的通知一致及对应源码包，并在输出目录写出 `verification.json` 与窗口截图。
+它下载该版本全部发布文件，核对每个文件的 `.sha256` 校验文件、EXE 文件版本、`asInvoker`、冒烟测试、导出的
+第三方声明与发布的一致及对应源码包，并在输出目录写出 `verification.json` 与窗口截图。
 
 公开的 EXE 在 Linux 上可逐字节复现：在不带 tag 的克隆里检出 Release 说明写的 `source_commit`，取字体、
-写入版本、构建，得到的 `PowerMeter.exe` 与资产的 SHA-256 相同（v1.6.0 实测）。tag 会改变嵌入的模块版本，
+写入版本、构建，得到的 `PowerMeter.exe` 与发布文件的 SHA-256 相同（v1.6.0 实测）。tag 会改变嵌入的模块版本，
 所以克隆时不带 tag；字体由 HarfBuzz 的 `hb-subset` 裁剪，它的版本也要与发版构建相同（Release 工作流的
 日志里 `hb-subset --version` 一行）；安装包内含打包时间，不能逐字节复现。
 
