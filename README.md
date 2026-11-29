@@ -225,12 +225,12 @@ MiSans 的许可不允许单独分发字体文件，所以字体不进仓库：`
 （已忽略），构建时嵌入 EXE；界面之外的字（如 Windows 的报错原文）用系统字体显示。每次运行都按当前
 代码重新裁剪，所以需要 `hb-subset`（Ubuntu 上是 `libharfbuzz-bin`）；加了界面文字要重跑，
 否则 `go test ./tools/fonts` 会报出缺的字。没取字体也能编译和测试，
-这样门禁与 CodeQL 只取决于提交、不联网；这种构建用系统字体绘制，`--self-test` 不通过，所以发不出去。
+这样检查与 CodeQL 只取决于提交、不联网；这种构建用系统字体绘制，`--self-test` 不通过，所以发不出去。
 安装包由 mygo 用 NSIS 生成，安装步骤在 `installer/installer.nsh`；构建需要 `makensis`。
 发版与 Windows 验证都在 Linux 上构建，Windows 只测试这份产物。应用图标源文件为 `installer/icon.png`。
 
-`bash scripts/check.sh` 是门禁（Linux 上跑：格式、按 linux 与 windows 各跑一遍的 vet 与 staticcheck、
-Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执行文件烟测与安装实测见
+`bash scripts/check.sh` 是检查（Linux 上跑：格式、按 linux 与 windows 各跑一遍的 vet 与 staticcheck、
+Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执行文件冒烟测试与安装实测见
 `docs/testing/manual-ci.md`；真实电池状态、已安装驱动和管理员启动的宿主验收见
 `docs/testing/host-acceptance.md`。窗口布局、界面语言与安装包的行为见
 `docs/testing/ui-localization.md`。界面改动先取字体，再用
@@ -253,7 +253,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 日常改动完成相应本地验证后合入并快进同步 `master`。维护者用私有的 rollout 工具派发本仓 Release 工作流
 （等价于 `gh workflow run release.yml --ref master -f bump=patch [-f gate=true]`），它按已有 tag 算出新版本号，
 重新构建、验收并发布便携 EXE、当前用户安装包、第三方通知与对应源码包，每个资产都带 `.sha256` 校验文件。本地构建的版本是
-占位值 `0.0.0`。默认不跑门禁，要跑时加 `-f gate=true`。版本档位、dry_run、门禁开关、出错处理与公开产物复验见 `docs/release.md`。
+占位值 `0.0.0`。默认不跑检查，要跑时加 `-f gate=true`。版本档位、dry_run、检查开关、出错处理与公开产物复验见 `docs/release.md`。
 
 ## 项目结构
 
@@ -264,9 +264,9 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 ├── internal/      # 传感器、口径与显示规则、开机自启、界面、语言、设置等 Go 包
 ├── locales/       # 交给 mygo 的翻译：应用的中文名与安装包里的文字
 ├── installer/     # 安装包步骤（NSIS 片段）与应用图标
-├── tools/         # 取字体（fonts）与发布打包、烟测、安装实测、复验（release）
+├── tools/         # 取字体（fonts）与发布打包、冒烟测试、安装实测、复验（release）
 ├── docs/          # 发布流程、测试验收与功率数据源研究记录
-├── scripts/       # 门禁与格式化
+├── scripts/       # 检查与格式化
 ├── third_party/   # 内嵌模块、许可证、通知与对应源码
 ├── mygo.json      # 应用名、标识与打包配置
 ├── LICENSE        # 本项目代码的 MIT 许可证（第三方组件见 third_party/）

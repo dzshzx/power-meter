@@ -19,17 +19,17 @@ gh workflow run release.yml --ref master -f bump=patch
   major（含 0.x→1.0）须先经维护者确认。内部重构、目录搬迁、删兼容层不算破坏性变更。
 - `dry_run`：默认 `false`。设为 `true` 时可在任意分支运行，完整构建和核对，但不打 tag、不发布；
   运行摘要列出将要发布的版本、源提交和各资产的 SHA-256。
-- `gate`：默认 `false`，不跑门禁，直接构建、发布：每个提交合入时已过 `wt land` 的门禁，手动触发的
-  `Windows validation` 也跑全套。设为 `true`（`-f gate=true`）时先跑门禁，没过就不发布。
+- `gate`：默认 `false`，不跑检查，直接构建、发布：每个提交合入时已过 `wt land` 的检查，手动触发的
+  `Windows validation` 也跑全套。设为 `true`（`-f gate=true`）时先跑检查，没过就不发布。
 
 工作流依次：
 
 1. `tools/release next-version`：非 dry_run 时要求运行在 `master`。先判断这个提交是否已发过版：
    提交上有纯 `vX.Y.Z` tag、且同名 Release 已发布，才算发过版，非 dry_run 直接失败并说明「这个
    提交已发过版」。提交上只有 tag、同名 Release 没有发布时，视为上次发版没做完，沿用这个版本继续
-   发布，不再升档。否则算出新版本号（见下节）。这一步在门禁之前。
+   发布，不再升档。否则算出新版本号（见下节）。这一步在检查之前。
 2. 调用 `Windows validation` 工作流（`.github/workflows/ci.yml`，做法见 `docs/testing/manual-ci.md`）：
-   在 Linux 上构建 EXE 与安装包，在 Windows 上对这两个文件跑烟测和安装测试；`gate=true` 时还跑门禁
+   在 Linux 上构建 EXE 与安装包，在 Windows 上对这两个文件跑冒烟测试和安装测试；`gate=true` 时还跑检查
    （`scripts/check.sh` 与 Windows 上的 Go 测试），没打开时传 `skip_gate` 跳过这两样。发版时它在构建前用
    `go run ./tools/release set-version` 把新版本写进构建作业自己检出的 `mygo.json`；测试的检出保持仓里
    的占位版本。
@@ -67,7 +67,7 @@ Release 完成后，在 Windows 交互桌面上从本仓库 checkout 复验公�
 go run ./tools/release verify -version X.Y.Z -out <空目录>
 ```
 
-它下载该版本全部资产，核对每个资产的 `.sha256` 文件、EXE 文件版本、`asInvoker`、烟测、导出的
+它下载该版本全部资产，核对每个资产的 `.sha256` 文件、EXE 文件版本、`asInvoker`、冒烟测试、导出的
 通知与发布的通知一致及对应源码包，并在输出目录写出 `verification.json` 与窗口截图。
 
 公开的 EXE 在 Linux 上可逐字节复现：在不带 tag 的克隆里检出 Release 说明写的 `source_commit`，取字体、
