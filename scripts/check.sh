@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# 门禁（wt land 合入前与 ci.yml 都跑它）：只含能在 Linux 上跑的检查。
-# Windows 部分（Windows 上的 go test 与 tools/release 的烟测、安装实测）见 AGENTS.md。
+# 检查（wt land 合入前与 ci.yml 都跑它）：只含能在 Linux 上跑的检查。
+# Windows 部分（Windows 上的 go test 与 tools/release 的冒烟测试、安装实测）见 AGENTS.md。
 # 用法：bash scripts/check.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,7 +16,7 @@ bash scripts/format.sh --lint
 # Go：版本只写在 go.mod 的 go 行；之后都用这份工具链的绝对路径。
 gate_go_version .
 GO="$(go env GOROOT)/bin/go"
-# 门禁不取 MiSans：没有字体也能编译和测试，结果只取决于提交。
+# 检查不取 MiSans：没有字体也能编译和测试，结果只取决于提交。
 # 程序只发 windows/amd64，Windows 专属的包（带 windows 构建约束）在 Linux 上也要类型检查和静态检查，
 # 所以 vet 与 staticcheck（默认规则集）按本机跑一遍，再按 windows 跑一遍（gate_go_goos）；它们的测试在 Windows 上跑。
 "$GO" vet ./...

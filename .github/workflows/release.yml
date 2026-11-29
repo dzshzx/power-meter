@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       gate:
-        description: 跑全量门禁；默认不跑，合入门禁与每晚 CI 已查过
+        description: 跑全量检查；默认不跑，合入前检查与每晚 CI 已查过
         type: boolean
         default: false
 
