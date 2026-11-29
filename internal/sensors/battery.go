@@ -16,7 +16,7 @@ const unknownRate = math.MaxUint32
 // Battery reasons: Chinese source strings, translated where shown.
 const (
 	reasonFlagsConflict      = "电池供电标志互相矛盾"
-	reasonNoActiveBattery    = "本机没有活动电池"
+	reasonNoActiveBattery    = "本机未检测到可用电池"
 	reasonStatusUnavailable  = "电池状态不可用"
 	reasonPackStatus         = "至少一块电池状态不可用"
 	reasonPacksDisagree      = "多块电池报告的供电状态不一致"
@@ -24,7 +24,7 @@ const (
 	reasonAggregateDirection = "聚合后的电池功率方向与供电状态不一致"
 	reasonChargeRate         = "电池充电速率不可用"
 	reasonDischargeRate      = "电池放电速率不可用"
-	reasonOfflineDirection   = "离线状态下电池方向不明"
+	reasonOfflineDirection   = "未插电时无法判断电池充放电方向"
 	reasonRateUnavailable    = "电池速率不可用"
 )
 

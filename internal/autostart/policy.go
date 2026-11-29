@@ -213,7 +213,7 @@ func describe(task state, foreign bool, taskName string) Status {
 	if other := replaces(task); other != "" {
 		s.Tooltip = i18n.Format("当前自启指向：{0}；勾选可确认更换。", other)
 	} else {
-		s.Tooltip = i18n.Get("以当前 Windows 用户登录后，从仅管理员可写的受保护副本以管理员权限运行并留在托盘。移动程序后需重新启用。")
+		s.Tooltip = i18n.Get("当前 Windows 账号登录后自动以管理员权限启动，并常驻托盘（运行仅管理员可写的受保护副本）。移动程序位置后需重新启用。")
 	}
 	return s
 }

@@ -28,9 +28,9 @@ GitHub 仓库为 `dzshzx/power-meter`（2026-09-28 由 `battery-charge-meter` �
 
 ## 功率口径
 
-- **整机输入功率（System Input Power）**：电能跨过电脑充电口进入整机的瞬时功率，
+- **整机输入功率（System Input Power）**：经由电脑充电口进入整机的瞬时功率，
   近似由系统负载、电池端带符号净功率和机内转换损耗组成。
-- **电池端净功率（Net Battery Terminal Power）**：电能跨过电池包端子的带符号功率；
+- **电池端净功率（Net Battery Terminal Power）**：流经电池包端子的带符号功率；
   正值表示充电，负值表示放电。
 - **CPU 包功率（CPU Package Power）**：处理器封装消耗的功率。
 - **平台功率（Platform Power）**：处理器加主板路由进该计数器的平台供电总功率，
@@ -86,7 +86,7 @@ PowerMeter.exe --power-probe report.txt 10
 | `--sync-autostart`                                        | 供安装器升级时调用：已提权时刷新或删除受保护副本（成功为 `0`），普通权限只报告需要做什么：`3` 副本过期，`5` 副本已无任务使用；失败为 `1`                                                               |
 | `--power-probe <report.txt> [秒数=5]`                     | 逐源探测并写出各口径的采样报告                                                                                                                                                                         |
 | `--self-test <report.txt>`                                | 发布物冒烟自检（内嵌字体与模块、窗口与托盘绑定），通过退出码 0、失败 1；规则测试是 Go 测试，CI 与 `tools/release smoke` 都会跑                                                                         |
-| `--third-party-notices <out.txt>`                         | 导出内嵌的第三方通知全文                                                                                                                                                                               |
+| `--third-party-notices <out.txt>`                         | 导出内嵌的第三方许可声明全文                                                                                                                                                                           |
 | `--screenshot <out.png> [DPI]`                            | 渲染主窗口截图，默认按主显示器的 DPI（`tools/release smoke` 使用）                                                                                                                                     |
 | `--tray-preview <out.png> <瓦数> <charging\|discharging>` | 渲染托盘文字图标预览（`tools/release smoke` 使用）                                                                                                                                                     |
 
@@ -156,7 +156,7 @@ EXE manifest 使用 `asInvoker`，由界面启动流程主动请求提权，因�
 - 便携版同样使用受保护副本；无法取得管理员权限时不能启用自启，也不会退回为直接运行
   可写位置的程序。
 
-不变量、自动测试范围与宿主验收记录见 `docs/testing/protected-autostart.md`。
+安全约束、自动测试范围与本机实测记录见 `docs/testing/protected-autostart.md`。
 
 自启使用 Windows 任务计划程序，为当前用户注册 `PowerMeter.Logon.<SID>`，
 不保存密码；允许电池供电时启动，拔电不停止，也没有空闲、网络或运行时限条件。
@@ -168,7 +168,7 @@ EXE manifest 使用 `asInvoker`，由界面启动流程主动请求提权，因�
 身份打开时删除（副本没有任务便不会运行）。确认卸载后，卸载器只清理本安装路径的任务，
 再请求一次 UAC 删除其受保护副本；拒绝时卸载继续并提示副本位置。
 取消卸载保留自启配置，清理失败会中止卸载并保留程序，也不会删除另一份程序的自启任务。
-同名任务的结构不是本程序注册的形态（被用户或其他软件改过）时，本程序不修改它：开关显示为
+同名任务的配置与本程序创建的不符（被用户或其他软件改过）时，本程序不修改它：开关显示为
 关闭并提示到“任务计划程序库”根目录手工删除该任务，取消勾选与卸载照常完成，卸载器同样
 提示手工删除。应用不接管其他手工配置的注册表或启动文件夹项目。
 
@@ -180,12 +180,12 @@ EXE manifest 使用 `asInvoker`，由界面启动流程主动请求提权，因�
 安装驱动，也不会在未经你同意的情况下改动系统。
 
 驱动所需的 `IntelMSR.bin` 模块已内嵌在应用 EXE 内，无需另行下载。便携版可以只
-保留这个 EXE；安装包还会安装第三方通知与 LGPL-2.1 许可证。若要换用自己编译或
+保留这个 EXE；安装包还会安装第三方许可声明与 LGPL-2.1 许可证。若要换用自己编译或
 更新版本的模块，把同名文件放在应用 EXE 同目录即可覆盖内嵌副本（详见
 `third_party/NOTICE.md`）。
 
 可用 `PowerMeter.exe --third-party-notices notices.txt` 从 EXE 提取第三方
-通知与 LGPL-2.1 全文。每个 Release 还会在 EXE 旁提供相同通知和与内嵌模块精确
+声明与 LGPL-2.1 全文。每个 Release 还会在 EXE 旁提供相同声明和与内嵌模块精确
 对应的 `PawnIO.Modules-0.2.10-source.zip` 源码包。
 
 未安装驱动时，这两个指标显示不可用并说明原因，其余功能不受影响。
@@ -197,7 +197,7 @@ EXE manifest 使用 `asInvoker`，由界面启动流程主动请求提权，因�
 
 ## 配置文件
 
-程序是单个 EXE：界面字体、图标、`IntelMSR.bin` 与第三方通知都内嵌其中，不需要旁置 DLL、
+程序是单个 EXE：界面字体、图标、`IntelMSR.bin` 与第三方许可声明都内嵌其中，不需要旁置 DLL、
 运行时或配置文件。DPI awareness 与 `asInvoker` 由 EXE 内嵌的 manifest 声明，跨屏缩放由程序处理。
 
 ## 系统要求
@@ -231,7 +231,7 @@ MiSans 的许可不允许单独分发字体文件，所以字体不进仓库：`
 
 `bash scripts/check.sh` 是检查（Linux 上跑：格式、按 linux 与 windows 各跑一遍的 vet 与 staticcheck、
 Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执行文件冒烟测试与安装实测见
-`docs/testing/manual-ci.md`；真实电池状态、已安装驱动和管理员启动的宿主验收见
+`docs/testing/manual-ci.md`；真实电池状态、已安装驱动和管理员启动的本机实测见
 `docs/testing/host-acceptance.md`。窗口布局、界面语言与安装包的行为见
 `docs/testing/ui-localization.md`。界面改动先取字体，再用
 `POWERMETER_PREVIEW_DIR=<目录> go test -run TestPreviews ./internal/gui` 渲染全部状态的预览图。
@@ -252,7 +252,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 
 日常改动完成相应本地验证后合入并快进同步 `master`。维护者用私有的 rollout 工具派发本仓 Release 工作流
 （等价于 `gh workflow run release.yml --ref master -f bump=patch [-f gate=true]`），它按已有 tag 算出新版本号，
-重新构建、验收并发布便携 EXE、当前用户安装包、第三方通知与对应源码包，每个资产都带 `.sha256` 校验文件。本地构建的版本是
+重新构建、验收并发布便携 EXE、当前用户安装包、第三方声明与对应源码包，每个发布文件都带 `.sha256` 校验文件。本地构建的版本是
 占位值 `0.0.0`。默认不跑检查，要跑时加 `-f gate=true`。版本档位、dry_run、检查开关、出错处理与公开产物复验见 `docs/release.md`。
 
 ## 项目结构
@@ -267,7 +267,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 ├── tools/         # 取字体（fonts）与发布打包、冒烟测试、安装实测、复验（release）
 ├── docs/          # 发布流程、测试验收与功率数据源研究记录
 ├── scripts/       # 检查与格式化
-├── third_party/   # 内嵌模块、许可证、通知与对应源码
+├── third_party/   # 内嵌模块、许可证、声明与对应源码
 ├── mygo.json      # 应用名、标识与打包配置
 ├── LICENSE        # 本项目代码的 MIT 许可证（第三方组件见 third_party/）
 ├── AGENTS.md      # 修改与验证时必须保持的项目约束
@@ -277,6 +277,6 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 
 ## 许可证
 
-本项目代码以 MIT 许可证发布（见 `LICENSE`）。内嵌的 PawnIO `IntelMSR.bin` 模块为 LGPL-2.1：其通知、许可证文本与对应源码包随 Release 资产和 `third_party/` 一并提供，见 `third_party/NOTICE.md`。
+本项目代码以 MIT 许可证发布（见 `LICENSE`）。内嵌的 PawnIO `IntelMSR.bin` 模块为 LGPL-2.1：其声明、许可证文本与对应源码包随 Release 发布文件和 `third_party/` 一并提供，见 `third_party/NOTICE.md`。
 界面使用 mygo（MIT）、Lucide 图标（ISC）与 MiSans 字体。Go 标准库与各模块的许可同在
-`third_party/NOTICE.md`，完整通知和许可可用 EXE 的 `--third-party-notices` 导出。
+`third_party/NOTICE.md`，完整声明和许可可用 EXE 的 `--third-party-notices` 导出。
