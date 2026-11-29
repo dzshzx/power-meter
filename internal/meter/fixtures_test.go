@@ -18,8 +18,7 @@ func check(t *testing.T, name string, condition bool) {
 	}
 }
 
-// battery is the fixture reading of one pack: the state follows the flags
-// and the sign of watts.
+// battery 生成单个电池包的测试读数：供电状态依据标志位和功率正负号确定。
 func battery(online, charging, rateAvailable bool, watts float64) *power.BatteryReading {
 	r := power.NewBatteryReading()
 	r.ActiveBatteryCount = 1
@@ -54,8 +53,7 @@ func snapshotAt(b *power.BatteryReading, platform *power.Sample, elapsed float64
 	return power.Compose(time.Now(), elapsed, b, nil, platform)
 }
 
-// eachLanguage runs a test once in Chinese and once in English, so a rule
-// never depends on the language.
+// eachLanguage 分别在中英文界面下运行测试，确保展示规则不依赖语言设置。
 func eachLanguage(t *testing.T, test func(t *testing.T)) {
 	for _, language := range []string{i18n.Chinese, i18n.English} {
 		t.Run(language, func(t *testing.T) {

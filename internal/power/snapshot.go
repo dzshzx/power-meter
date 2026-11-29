@@ -8,9 +8,8 @@ import (
 	"github.com/dzshzx/power-meter/internal/num"
 )
 
-// Snapshot is one tick's worth of power figures, each carrying its boundary.
-// It is built only by Compose, so the battery terminal and whole-system
-// figures follow the same rules in production and in tests.
+// Snapshot 表示单次采样得到的全套功率数值，各项均附带电气边界。
+// 所有快照仅通过 Compose 构造，确保正式运行与测试遵循相同的电池端净功率与整机功率合成规则。
 type Snapshot struct {
 	Timestamp       time.Time
 	ElapsedSeconds  float64
@@ -18,14 +17,13 @@ type Snapshot struct {
 	BatteryTerminal *Sample
 	CPUPackage      *Sample
 	Platform        *Sample
-	// WholeSystem is measured system load on battery and estimated system
-	// input on external power: read its Boundary rather than assuming either.
+	// WholeSystem 在纯电池供电时为实测的系统负载功率，接外电时为估算整机输入功率；
+	// 调用方应读取其 Boundary 字段，而非预设其口径。
 	WholeSystem *Sample
 }
 
-// Compose builds a snapshot. The platform sample must already be
-// cross-validated (or unsupported); validation needs the MSR package reading
-// and belongs to capture.
+// Compose 合成一次采样的功率快照。传入的平台功率采样须已完成交叉验证（或处于不可用状态）；
+// 单位校验依赖 MSR 封装读数，因此归采集层负责。
 func Compose(timestamp time.Time, elapsedSeconds float64, battery *BatteryReading, cpuPackage, platform *Sample) *Snapshot {
 	return &Snapshot{
 		Timestamp:       timestamp,
@@ -50,17 +48,13 @@ func batterySample(battery *BatteryReading) *Sample {
 	return FromValue(BatteryTerminal, Measured, battery.PowerWatts, "WMI BatteryStatus；固件采样窗口与内部时间戳未知", 0)
 }
 
-// deriveWholeSystem answers the whole-machine question, which is a different
-// question in each supply state and therefore a different boundary.
+// deriveWholeSystem 根据供电状态推导整机边界的功率（不同供电状态对应不同边界）：
 //
-// On battery every watt the machine uses leaves the battery terminals, so
-// total consumption is measured outright; input power is zero by definition.
+// 纯电池供电时，机器消耗的每一瓦均从电池端子流出，因此系统负载功率可直接实测；整机输入功率按定义为零。
 //
-// On external power input is estimated as platform power plus the signed
-// battery power. An adapter at its limit lets the battery supplement the
-// load, and clamping that term to zero would overstate what the port
-// supplies. The sum still omits charging-path and conversion losses, so it
-// reads low and stays an estimate.
+// 接外部电源时，按「平台功率 + 带符号的电池端净功率」得出估算整机输入功率。
+// 若适配器功率不足而由电池补充供电，负的电池端净功率必须扣除，截断为零会高估估算整机输入功率。
+// 该和值仍未计入充电路径与机内转换损耗，因此读数偏低，始终标注为估算。
 func deriveWholeSystem(platform *Sample, battery *BatteryReading) *Sample {
 	if battery == nil {
 		return Unsupported(SystemLoad, "电池状态不可用")
@@ -97,18 +91,15 @@ func deriveWholeSystem(platform *Sample, battery *BatteryReading) *Sample {
 	return FromValue(EstimatedSystemInput, Estimated, estimated, "平台功率 + 电池端净功率", platform.Window)
 }
 
-// A wrong energy-unit assumption shows up as a large multiplicative error,
-// so the tolerance only has to catch that while staying loose enough for the
-// ordinary skew between two sensors sampling slightly different windows.
+// 错误的 RAPL 能量单位会导致成倍的数值偏差；容差只需拦截这类量级错误，
+// 同时保持足够宽松以容忍两路传感器采样窗口略有错位带来的正常误差。
 const (
 	absoluteToleranceWatts = 1.5
 	relativeTolerance      = 0.08
 )
 
-// ValidatePlatform confirms the RAPL energy unit by checking the MSR package
-// figure against the EMI package figure, which comes from a wholly separate
-// interface. A disagreement withholds the value. Missing EMI is not a Psys
-// failure: the reading stays available, labelled as not cross-validated.
+// ValidatePlatform 通过将 MSR CPU 包功率与独立接口读取的 EMI CPU 包功率对比，校验 RAPL 能量单位是否正确。
+// 若两者偏差超出容差，则不提供平台功率数值；若本机没有 EMI，不影响 Psys 可用性，仅标注为未交叉验证。
 func ValidatePlatform(platform, emiPackage *Sample, msrPackageWatts float64) *Sample {
 	if !emiPackage.IsAvailable() {
 		validated := *platform

@@ -9,8 +9,7 @@ import (
 
 func near(actual, expected float64) bool { return math.Abs(actual-expected) < 1e-9 }
 
-// battery is the fixture reading of one pack: the state follows the flags
-// and the sign of watts.
+// battery 生成单个电池包的测试读数：供电状态依据标志位和功率正负号确定。
 func battery(online, charging, rateAvailable bool, watts float64) *BatteryReading {
 	r := NewBatteryReading()
 	r.ActiveBatteryCount = 1
@@ -70,8 +69,7 @@ func TestSupplyStates(t *testing.T) {
 func TestWholeSystem(t *testing.T) {
 	platform := FromValue(Platform, Measured, 24.0, "test", time.Second)
 
-	// On battery the machine draws nothing through the port, so the platform
-	// figure must not be presented as input power.
+	// 纯电池供电时外部电源输入口无功率输入，绝不能将平台功率直接展示为整机输入功率。
 	r := whole(platform, battery(false, false, true, -26.5))
 	if !r.Available || r.Boundary != SystemLoad || r.Kind != Measured || !near(r.Watts, 26.5) {
 		t.Errorf("on battery reports measured system load: %+v", r)
@@ -83,8 +81,7 @@ func TestWholeSystem(t *testing.T) {
 	if !r.Available || r.Boundary != EstimatedSystemInput || r.Kind != Estimated || !near(r.Watts, 37.27) {
 		t.Errorf("on AC while charging estimates input: %+v", r)
 	}
-	// Battery supplementation: clamping the battery term to zero would
-	// overstate input.
+	// 电池补充供电场景：若将负的电池端净功率截断为零，会高估估算整机输入功率。
 	if r = whole(platform, battery(true, false, true, -5)); !r.Available || !near(r.Watts, 19) {
 		t.Errorf("on AC while battery supplements subtracts: %+v", r)
 	}

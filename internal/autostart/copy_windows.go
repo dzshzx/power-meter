@@ -20,30 +20,26 @@ import (
 	"github.com/dzshzx/power-meter/internal/winapp"
 )
 
-// The elevated logon task must only execute files that the signed-in
-// user's ordinary token cannot replace. Enabling startup copies the running
-// executable, plus a user-supplied IntelMSR.bin beside it, into a per-user
-// folder below Program Files whose explicit, non-inherited DACL grants write
-// access only to SYSTEM and Administrators.
+// 提权后的登录任务只能执行普通用户令牌无法替换的文件。启用自启时，
+// 会将正在运行的可执行文件及其同目录下的用户自备 IntelMSR.bin
+// 复制到 Program Files 下的每用户目录中；该目录采用显式且不继承权限的 DACL，
+// 仅授予 SYSTEM 和 Administrators 写入权限。
 //
-// Invariants:
-//   - Only an elevated process writes here, and it copies only its own
-//     running image; it never copies a file named by another process.
-//   - A process running from a protected copy never copies from its
-//     recorded source, so logon startup cannot pick up a replaced
-//     user-writable file.
-//   - source.txt records which installation owns the copy. It is only used
-//     for ownership decisions and instance naming, never as a file to run or
-//     copy.
+// 不变量：
+//   - 仅提权进程可写入该目录，且只复制自身正在运行的映像文件，
+//     绝不复制由其他进程指定路径的文件。
+//   - 从受保护副本启动的进程绝不从其记录的源路径再次复制，
+//     避免登录自启加载已被替换的用户可写文件。
+//   - source.txt 记录当前副本所属的安装路径，仅用于归属判断与实例命名，
+//     绝不作为执行或复制的目标文件。
 
 const (
 	moduleName    = "IntelMSR.bin"
 	retiredMarker = ".retired-"
-	// folderSecurity: owned by Administrators; SYSTEM and Administrators
-	// full control, Users read and execute; protected from inheritance and
-	// inherited by everything inside. An owner can always rewrite a DACL,
-	// so no object here may be owned by the user, whatever the default-owner
-	// policy says.
+	// folderSecurity：所有者为 Administrators；SYSTEM 与 Administrators 拥有完全控制权，
+	// Users 仅拥有读取与执行权限；关闭权限继承，并使子对象继承此 DACL。
+	// 对象所有者始终可以重写 DACL，因此无论系统默认所有者策略如何，
+	// 此处任何对象都不能由普通用户拥有。
 	folderSecurity = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)"
 )
 
@@ -56,8 +52,8 @@ var (
 	errStageChanged = errors.New("读取自启副本来源时文件被截断。")
 )
 
-// DefaultRoot is <Program Files>\Power Meter\autostart. Program Files comes
-// from the known-folder API, not the user-controllable %ProgramFiles%.
+// DefaultRoot 返回 <Program Files>\Power Meter\autostart。
+// Program Files 路径通过已知文件夹 API 获取，而非易受用户控制的 %ProgramFiles%。
 func DefaultRoot() (string, error) {
 	programFiles, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
 	if err != nil {
@@ -66,7 +62,7 @@ func DefaultRoot() (string, error) {
 	return filepath.Join(programFiles, "Power Meter", "autostart"), nil
 }
 
-// protectedCopy is one user's copy: <root>\<SID>\PowerMeter.exe.
+// protectedCopy 表示单个用户的受保护副本：<root>\<SID>\PowerMeter.exe。
 type protectedCopy struct {
 	root string
 	dir  string
@@ -79,8 +75,8 @@ func newProtectedCopy(root, sid string) (protectedCopy, error) {
 	if err != nil {
 		return protectedCopy{}, err
 	}
-	// The root and its parent receive an explicit DACL, so both must be
-	// application folders directly below Program Files.
+	// root 及其父目录都会设置显式 DACL，因此两者必须都是
+	// 直接位于 Program Files 下的应用目录。
 	parent, _ := winapp.SplitPath(full)
 	grandparent, _ := winapp.SplitPath(parent)
 	if !ok || !winapp.SamePath(grandparent, programFiles) {
@@ -93,7 +89,7 @@ func newProtectedCopy(root, sid string) (protectedCopy, error) {
 func (c protectedCopy) module() string     { return c.dir + `\` + moduleName }
 func (c protectedCopy) sourceFile() string { return c.dir + `\` + winapp.SourceName }
 
-// source is the installation recorded with the copy, "" when there is none.
+// source 返回该副本记录的源安装路径；未记录时返回 ""。
 func (c protectedCopy) source() string { return winapp.CopySource(c.dir) }
 
 func (c protectedCopy) ownedBy(identity string) bool {
@@ -103,8 +99,7 @@ func (c protectedCopy) ownedBy(identity string) bool {
 
 func (c protectedCopy) isSelf(image string) bool { return winapp.SamePath(image, c.exe) }
 
-// matches reports whether the copy holds exactly the executable and the
-// optional module beside image.
+// matches 判断受保护副本是否与 image 及同目录下的可选模块文件完全一致。
 func (c protectedCopy) matches(image string) bool {
 	if !exists(c.exe) || !sameBytes(image, c.exe) {
 		return false
@@ -118,9 +113,8 @@ func (c protectedCopy) matches(image string) bool {
 	return !has || sameBytes(sourceModule, c.module())
 }
 
-// install copies image, which must be the installation identity itself, and
-// returns how many running logon instances it stopped, so the caller can
-// restart them through the scheduler.
+// install 复制 image（必须与安装标识一致），并返回它所终止的
+// 正在运行的登录自启实例数量，以便调用方通过任务计划程序重新启动这些实例。
 func (c protectedCopy) install(image, identity string) (int, error) {
 	if !winapp.IsElevated() {
 		return 0, errNotElevated
@@ -153,8 +147,8 @@ func (c protectedCopy) install(image, identity string) (int, error) {
 	return stopped, nil
 }
 
-// staging holds verified files beside their targets until they are swapped
-// in; a name left set is a leftover to retire.
+// staging 保存已校验完毕、等待切换就位的暂存文件路径；
+// 切换后仍非空的字段表示待清理的残留文件。
 type staging struct{ exe, module, source string }
 
 func (s staging) discard() {
@@ -165,8 +159,7 @@ func (s staging) discard() {
 	}
 }
 
-// stageAll writes and verifies every file first, before anything running
-// is touched.
+// stageAll 在触碰任何运行中文件之前，先写出并校验全部文件。
 func (c protectedCopy) stageAll(image, identity string) (staging, error) {
 	var s staging
 	var err error
@@ -205,8 +198,8 @@ func (c protectedCopy) swapIn(s *staging) error {
 	return nil
 }
 
-// stage writes a new file beside the copy, owned by Administrators, from
-// the file at source or from data when given, and verifies what landed.
+// stage 在受保护副本旁写出由 Administrators 拥有的新文件（内容来自 source 文件
+// 或传入的 data），并校验落盘后的文件哈希。
 func (c protectedCopy) stage(source string, data []byte) (string, error) {
 	if data == nil {
 		var err error
@@ -230,7 +223,7 @@ func (c protectedCopy) stage(source string, data []byte) (string, error) {
 	return staged, nil
 }
 
-// readWhole reads a file that must not change while it is read.
+// readWhole 读取文件，并确保读取期间文件大小未发生变化。
 func readWhole(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -263,8 +256,8 @@ func writeNew(path string, data []byte) error {
 	return errors.Join(err, f.Close())
 }
 
-// remove deletes the copy and the application folders it leaves empty;
-// other users' copies keep theirs.
+// remove 删除当前用户的受保护副本及其留空的应用目录；
+// 其他用户的副本保持不变。
 func (c protectedCopy) remove() error {
 	if !winapp.IsElevated() {
 		return errNotElevated
@@ -286,8 +279,7 @@ func (c protectedCopy) remove() error {
 	}
 	parent, _ := winapp.SplitPath(c.root)
 	for _, dir := range []string{c.dir, c.root, parent} {
-		// Remove only deletes an empty folder; stop at the first that
-		// still holds something.
+		// os.Remove 只删除空目录；遇到首个仍含内容的目录即停止。
 		if os.Remove(dir) != nil {
 			break
 		}
@@ -295,8 +287,8 @@ func (c protectedCopy) remove() error {
 	return nil
 }
 
-// swap puts staged in place of target. A running target is renamed away
-// first, which Windows allows.
+// swap 将 staged 切换为 target。若 target 正在运行，先将其重命名移开
+// （Windows 允许对运行中的可执行文件重命名）。
 func swap(staged, target string) error {
 	if exists(target) {
 		if err := retire(target); err != nil {
@@ -306,8 +298,8 @@ func swap(staged, target string) error {
 	return os.Rename(staged, target)
 }
 
-// retire deletes a file now if possible, otherwise renames it aside and
-// deletes it at the next reboot and on every later install or removal.
+// retire 尝试立即删除文件；若文件正被占用无法删除，则将其重命名移开，
+// 并标记在下次重启以及后续每次安装或移除时清理。
 func retire(path string) error {
 	err := os.Remove(path)
 	if err == nil || errors.Is(err, fs.ErrNotExist) {
@@ -321,7 +313,7 @@ func retire(path string) error {
 		}
 	}
 	if os.Remove(retired) != nil {
-		// Best effort; the next install or removal deletes it otherwise.
+		// 尽力立即删除；否则由下次安装或移除操作清理。
 		if p, err := windows.UTF16PtrFromString(retired); err == nil {
 			_ = windows.MoveFileEx(p, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT)
 		}
@@ -336,8 +328,7 @@ func (c protectedCopy) removeRetired() {
 	}
 }
 
-// stopInstances ends the processes running the copy, other than this one,
-// and returns how many it stopped.
+// stopInstances 终止除当前进程外所有正在运行该副本的进程，并返回终止的进程数。
 func (c protectedCopy) stopInstances() int {
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -380,8 +371,7 @@ func processImage(h windows.Handle) string {
 	return windows.UTF16ToString(buf[:size])
 }
 
-// protectFolder creates the folder with folderSecurity, or applies it to
-// the folder that is there.
+// protectFolder 使用 folderSecurity 创建目录，或将其安全描述符应用到已有目录。
 func protectFolder(path string) error {
 	sd, err := windows.SecurityDescriptorFromString(folderSecurity)
 	if err != nil {

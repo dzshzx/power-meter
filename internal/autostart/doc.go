@@ -1,56 +1,48 @@
-// Package autostart is the logon startup: a Task Scheduler task for the
-// signed-in user that runs a protected copy of the app elevated, straight
-// into the tray. The rules are in docs/testing/protected-autostart.md.
+// Package autostart 实现登录开机自启：为当前登录用户注册一个任务计划程序任务，
+// 以管理员权限直接启动受保护的应用程序副本并常驻托盘。具体规则见
+// docs/testing/protected-autostart.md。
 //
-// Every decision (exit codes, steps, switch state and notices) is a pure
-// function of what was read, in policy.go, and the task shape this program
-// registers and recognises is in task.go; both are tested on every
-// platform. The Windows files gather the facts (the task through the
-// scheduler's COM interface, the copy below Program Files, the token) and
-// carry out the plans.
+// 所有决策（退出码、执行步骤、开关状态与提示文案）都是基于读取结果的纯函数，
+// 定义在 policy.go；本程序注册和识别的任务结构定义在 task.go；两者均在全平台
+// 执行单元测试。Windows 平台文件负责采集事实信息（通过任务计划程序的 COM 接口
+// 读取任务、检查 Program Files 下的副本及当前令牌）并执行计划。
 //
-// # Commands
+// # 命令
 //
-// RunSync is --sync-autostart and RunRemove is --remove-autostart; both
-// never ask for UAC and return the exit code:
+// RunSync 对应 --sync-autostart，RunRemove 对应 --remove-autostart；两者均不弹出
+// UAC 提示，并返回以下退出码：
 //
-//	--sync-autostart    0  current, or applied (elevated)
-//	                    3  this installation's copy is outdated (ordinary token)
-//	                    5  this installation's copy has no task any more (ordinary token)
-//	                    1  failure
-//	--remove-autostart  0  removed, or there was nothing to remove
-//	                    3  task deleted; deleting the copy needs an elevated rerun
-//	                    6  removed; a same-name task in a foreign shape was left as it is
-//	                    1  failure
+//	--sync-autostart    0  已是最新，或已完成同步（提权状态）
+//	                    3  当前安装对应的副本已过时（普通令牌）
+//	                    5  当前安装对应的副本已无关联任务（普通令牌）
+//	                    1  执行失败
+//	--remove-autostart  0  已移除，或本就不存在可移除项
+//	                    3  任务已删除；删除副本需以管理员身份重新运行
+//	                    6  已移除；保留了结构不属于本程序的同名任务
+//	                    1  执行失败
 //
-// An elevated GUI launch calls SyncOnStart before it shows the window.
+// 提权启动 GUI 时，会在显示窗口前调用 SyncOnStart。
 //
-// # The window's switch
+// # 窗口开关
 //
-// The settings panel and the tray menu read the switch with ReadStatus on
-// open and on every window activation:
+// 设置面板与托盘菜单在打开及每次窗口激活时调用 ReadStatus 读取开关状态：
 //
-//   - Status.On: whether the switch is checked. A read failure reads as
-//     off with the reason in Notice; changing the switch reads again.
-//   - Status.Tooltip: the switch's tooltip, already in the current language.
-//     It names the other installation when enabling would replace its
-//     startup.
-//   - Status.Notice: a standing problem (a foreign same-name task, a task
-//     that needs repair, a read failure) for the diagnostics area, as a
-//     Chinese source string shown through i18n.Diagnostic. It takes
-//     precedence over the notice of the last change.
+//   - Status.On：开关是否勾选。读取失败时视为关闭，原因写入 Notice；
+//     切换开关时会重新读取。
+//   - Status.Tooltip：开关悬停提示，已转为当前界面语言。当启用会替换另一份
+//     安装的自启时，其中会指明对方路径。
+//   - Status.Notice：持续存在的问题（如外部同名任务、需要修复的任务、读取失败），
+//     用于诊断区域展示，使用经 i18n.Diagnostic 翻译的中文原文，优先级高于
+//     最近一次变更的操作结果提示。
 //
-// Toggling calls Change(enable, confirm) and shows the notice it returns
-// the same way (nothing when it returns ""), then reads the switch again;
-// its done result tells a confirmation from a problem.
-// Enabling needs an elevated process: under an ordinary token Change returns
-// a notice that points at the "restart as administrator" button. When
-// enabling would replace another installation's startup (its task, or the
-// protected copy it recorded), Change calls confirm with a title and a
-// yes/no question in the current language and goes on only on true; the
-// window shows them as a dialog. Change and ReadStatus block on the
-// scheduler and the file system; confirm runs on the goroutine that called
-// Change. Disabling never asks: it removes this installation's task, and
-// its copy too when elevated (otherwise the next elevated launch removes
-// it).
+// 切换开关会调用 Change(enable, confirm)，并按同样方式显示其返回的提示
+// （返回 "" 时不显示），随后重新读取开关状态；返回值 done 用于区分用户拒绝
+// 确认与实际出错。
+// 启用自启需要提权进程：在普通令牌下，Change 返回指向“以管理员身份重新启动”
+// 按钮的提示。当启用会替换另一份安装的自启（其任务或已记录的受保护副本）时，
+// Change 会先以当前语言向 confirm 传入标题和是/否确认问题，仅在返回 true 时
+// 继续；窗口将其展示为确认弹窗。Change 和 ReadStatus 会阻塞等待任务计划程序
+// 与文件系统操作；confirm 在调用 Change 的 goroutine 中执行。关闭自启从不
+// 弹窗确认：它会删除当前安装的任务，若处于提权状态则一并删除其副本（否则在下次
+// 提权启动时清理）。
 package autostart

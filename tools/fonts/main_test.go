@@ -10,8 +10,7 @@ import (
 	"time"
 )
 
-// A package served the way the CDN's edges do: ranges answered, HEAD
-// without a length.
+// 模拟 CDN 边缘节点的响应方式：支持 Range 请求，但 HEAD 不返回长度。
 func TestRemoteWithoutHeadLength(t *testing.T) {
 	var pkg bytes.Buffer
 	w := zip.NewWriter(&pkg)
@@ -69,8 +68,7 @@ func TestRemoteWithoutHeadLength(t *testing.T) {
 	}
 }
 
-// A server that ignores ranges is refused instead of downloading the whole
-// package.
+// 忽略 Range 请求的服务端会被拒绝，避免下载整个压缩包。
 func TestRemoteNeedsRanges(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		_, _ = rw.Write([]byte("whole file"))
@@ -81,7 +79,7 @@ func TestRemoteNeedsRanges(t *testing.T) {
 	}
 }
 
-// A 5xx answer, as the CDN gives now and then, is tried again; a 4xx is not.
+// 遇到 CDN 偶发的 5xx 响应时自动重试，4xx 响应则不重试。
 func TestRetries(t *testing.T) {
 	retryWait = 0
 	defer func() { retryWait = time.Second }()
@@ -110,7 +108,7 @@ func TestRetries(t *testing.T) {
 	}
 }
 
-// Every attempt failing ends in an error that says so.
+// 所有重试均失败时返回明确错误。
 func TestRetriesGiveUp(t *testing.T) {
 	retryWait = 0
 	defer func() { retryWait = time.Second }()

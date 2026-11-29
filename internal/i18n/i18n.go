@@ -1,7 +1,6 @@
-// Package i18n holds the app's two languages. Chinese source strings are the
-// lookup keys. Hardware diagnostics stay in their original form until
-// presentation, so cached failures and source descriptions change language
-// without reopening a driver.
+// Package i18n 管理应用的中英文界面文本，以中文源字符串作为查找键。
+// 硬件诊断信息在展示前保持原始文本，以便在切换语言后无需重新打开驱动
+// 即可重新翻译已缓存的失败原因与数据源描述。
 package i18n
 
 import (
@@ -12,7 +11,7 @@ import (
 	"sync"
 )
 
-// Languages a user can choose; "system" follows the Windows display language.
+// 用户可选的语言项；"system" 跟随 Windows 系统显示语言。
 const (
 	System  = "system"
 	Chinese = "zh-CN"
@@ -35,9 +34,8 @@ var (
 	systemCulture = ""
 )
 
-// Resolve picks the language shown for a saved preference and the system's
-// UI culture name: a valid saved choice wins, otherwise any Chinese culture
-// shows Chinese and every other culture English.
+// Resolve 根据已保存的语言偏好与系统界面区域名称确定实际显示语言：
+// 若已保存有效语言选项则优先采用，否则中文区域显示中文，其余显示英文。
 func Resolve(saved, culture string) string {
 	if saved == Chinese || saved == English {
 		return saved
@@ -48,25 +46,24 @@ func Resolve(saved, culture string) string {
 	return English
 }
 
-// SetSystemCulture records the system's UI culture name, such as "zh-CN".
+// SetSystemCulture 记录系统界面区域名称（如 "zh-CN"）。
 func SetSystemCulture(name string) {
 	mu.Lock()
 	systemCulture = name
 	mu.Unlock()
 }
 
-// Preference is the selected language: System, Chinese or English.
+// Preference 返回当前选定的语言设置：System、Chinese 或 English。
 func Preference() string {
 	mu.RLock()
 	defer mu.RUnlock()
 	return preference
 }
 
-// ErrUnsupported reports a language other than System, Chinese or English.
+// ErrUnsupported 表示传入了 System、Chinese、English 之外的语言选项。
 var ErrUnsupported = errors.New("unsupported language")
 
-// Select switches the language for the rest of the process. Saving the
-// choice is the caller's.
+// Select 在当前进程生命周期内切换语言设置；持久化保存由调用方负责。
 func Select(language string) error {
 	if language != System && language != Chinese && language != English {
 		return ErrUnsupported
@@ -77,25 +74,24 @@ func Select(language string) error {
 	return nil
 }
 
-// Load selects a saved preference, falling back to System for anything
-// missing or malformed.
+// Load 加载已保存的语言偏好；若缺失或格式无效则回退到 System。
 func Load(saved string) {
 	if Select(saved) != nil {
 		_ = Select(System)
 	}
 }
 
-// IsChinese reports whether text shows in Chinese now.
+// IsChinese 判断当前界面文本是否以中文显示。
 func IsChinese() bool {
 	mu.RLock()
 	defer mu.RUnlock()
 	return Resolve(preference, systemCulture) == Chinese
 }
 
-// AppName is the app's name in the current language.
+// AppName 返回当前语言下的应用名称。
 func AppName() string { return Get("功率计") }
 
-// Get translates a source string; unknown keys show as they are.
+// Get 翻译源字符串；未收录的键直接原样返回。
 func Get(key string) string {
 	if !IsChinese() {
 		if v, ok := english[key]; ok {
@@ -105,7 +101,7 @@ func Get(key string) string {
 	return key
 }
 
-// Format translates key and fills its {0}, {1}… placeholders.
+// Format 翻译 key 并依次填充其中的 {0}、{1}… 占位符。
 func Format(key string, args ...any) string {
 	return fill(Get(key), args...)
 }
@@ -117,9 +113,8 @@ func fill(text string, args ...any) string {
 	return text
 }
 
-// Diagnostic translates a reason or source description. Only authored
-// prefixes are translated; OS error text, identifiers and user paths keep
-// every byte.
+// Diagnostic 翻译错误原因或数据源描述。仅翻译应用内定义的前缀，
+// 操作系统错误信息、标识符与用户路径逐字节原样保留。
 func Diagnostic(text string) string {
 	if text == "" || IsChinese() {
 		return text

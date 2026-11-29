@@ -31,7 +31,7 @@ func TestOpenFailure(t *testing.T) {
 }
 
 func TestEnergyUnit(t *testing.T) {
-	// MSR_RAPL_POWER_UNIT 0x000A0E03: energy status unit 14, 61 µJ.
+	// MSR_RAPL_POWER_UNIT 0x000A0E03：能量状态单位指数为 14，即约 61 µJ。
 	if !near(energyUnitJoules(0x000A0E03), 1.0/16384) || energyUnitJoules(0) != 1 ||
 		!near(energyUnitJoules(0xFFFFFFFFFFFFFFFF), 1.0/(1<<31)) {
 		t.Error("energy unit is 0.5 to the power of bits 12:8")
@@ -62,8 +62,7 @@ func TestModuleOverride(t *testing.T) {
 	}
 }
 
-// fakeMSR advances the package and platform counters by fixed steps on
-// every read.
+// fakeMSR 在每次读取时按固定步长递增 CPU 封装与平台能量计数器。
 type fakeMSR struct {
 	pkg, psys, pkgStep, psysStep uint64
 	err                          error
@@ -87,7 +86,7 @@ func (f *fakeMSR) readMSR(msr uint32) (uint64, error) {
 
 func (f *fakeMSR) close() { f.closed = true }
 
-// fakeClock is a clock that only moves when told.
+// fakeClock 是仅在显式推进时才流逝的模拟时钟。
 type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) now() time.Time        { return c.t }

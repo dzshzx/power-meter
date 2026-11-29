@@ -15,12 +15,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TestTrayIconKeepsMemory redraws the tray as each new reading does. A
-// renderer made per image registers the app's fonts in it again, natively,
-// and never releases them: about 23 MB per image with MiSans, so an
-// elevated tray, whose Psys figure changes every second, grew by 10 to
-// 20 MB a second. Arial stands in for MiSans, which this build may not
-// embed, at about 1 MB per image.
+// TestTrayIconKeepsMemory 模拟每次新读数触发的托盘图标重绘。若每张图标都新建一个渲染器，
+// 它会在原生层重新注册应用字体且永不释放（MiSans 约占 23 MB/张），导致提权后每秒刷新
+// Psys 读数时内存以每秒 10～20 MB 的速度增长。测试中用 Arial 替代可能未嵌入的 MiSans
+// （每张约 1 MB），以验证内存不再持续增长。
 func TestTrayIconKeepsMemory(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "arial.ttf"))
 	if err != nil {
@@ -42,8 +40,8 @@ func TestTrayIconKeepsMemory(t *testing.T) {
 
 var getProcessMemoryInfo = windows.NewLazySystemDLL("kernel32.dll").NewProc("K32GetProcessMemoryInfo")
 
-// privateBytes is the process's private commit, after the Go heap has
-// returned what it can, so that only native memory that is kept counts.
+// privateBytes 在 Go 堆尽量向系统归还空闲内存后读取进程私有提交字节数，
+// 从而仅统计未释放的原生内存占用。
 func privateBytes(t *testing.T) int64 {
 	debug.FreeOSMemory()
 	var c struct {

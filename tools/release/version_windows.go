@@ -7,8 +7,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// checkFileVersion checks the executable's VS_FIXEDFILEINFO file version,
-// which mygo build writes from mygo.json's version, against X.Y.Z.0.
+// checkFileVersion 校验可执行文件中的 VS_FIXEDFILEINFO 文件版本（由 mygo build
+// 根据 mygo.json 中的 version 写入）是否等于 X.Y.Z.0。
 func checkFileVersion(path, version string) error {
 	got, err := fileVersion(path)
 	if err != nil {

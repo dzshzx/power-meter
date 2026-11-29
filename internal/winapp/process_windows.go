@@ -20,9 +20,8 @@ var (
 	procAllowSetFg    = user32.NewProc("AllowSetForegroundWindow")
 )
 
-// IsElevated reports whether the process token holds the Administrators
-// group enabled: true after UAC elevation, false for the filtered token of
-// an ordinary launch.
+// IsElevated 判断当前进程令牌是否已启用 Administrators 组权限：
+// 经 UAC 提权后返回 true，普通启动时的受限令牌返回 false。
 func IsElevated() bool {
 	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
 	if err != nil {
@@ -32,9 +31,8 @@ func IsElevated() bool {
 	return err == nil && member
 }
 
-// UserSID is the SID of the user the process runs as, such as
-// "S-1-5-21-…-1001". An elevation with another administrator's credentials
-// runs as that user.
+// UserSID 返回当前进程所属用户的 SID（例如 "S-1-5-21-…-1001"）。
+// 若使用另一位管理员凭据提权，则返回该管理员用户的 SID。
 func UserSID() (string, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
@@ -55,16 +53,14 @@ var identity = sync.OnceValue(func() string {
 	return IdentityFor(exe, sid)
 })
 
-// Identity is the installation this process represents: its own
-// executable, or for the protected logon copy the installation it was
-// copied from (IdentityFor). The single-instance lock and the restore
-// request use it, so a manual launch restores the running logon instance.
+// Identity 返回当前进程代表的安装标识：其自身可执行文件路径，或对受保护自启副本
+// 而言是其来源安装路径（见 IdentityFor）。单实例锁与窗口恢复请求均以此为依据，
+// 使手动启动安装程序能唤醒已运行的登录自启实例。
 func Identity() string { return identity() }
 
-// TryElevate starts this executable again through the UAC prompt, marked
-// with --elevation-attempted so the elevated copy waits for this process's
-// single-instance lock instead of asking again. Cancelling the prompt or a
-// failed start keeps the ordinary window with the reason.
+// TryElevate 通过 UAC 提示以管理员权限重新启动当前可执行文件，并附带
+// --elevation-attempted 标记，使提权后的副本等待当前进程释放单实例锁而不再重复弹窗。
+// 若用户取消 UAC 或启动失败，则继续保留普通权限窗口并展示原因。
 func TryElevate() cli.ElevationResult {
 	return cli.Launch(func() (bool, error) {
 		exe, err := os.Executable()
@@ -75,7 +71,7 @@ func TryElevate() cli.ElevationResult {
 	})
 }
 
-// shellExecuteInfo is SHELLEXECUTEINFOW.
+// shellExecuteInfo 对应 Win32 SHELLEXECUTEINFOW 结构。
 type shellExecuteInfo struct {
 	size          uint32
 	mask          uint32
@@ -100,7 +96,7 @@ const (
 	seeMaskFlagNoUI       = 0x00000400
 )
 
-// runas starts exe elevated. A declined prompt is ERROR_CANCELLED (1223).
+// runas 以提权方式启动 exe。用户拒绝 UAC 时返回 ERROR_CANCELLED（1223）。
 func runas(exe, parameters string) (bool, error) {
 	dir, _ := SplitPath(exe)
 	var info shellExecuteInfo

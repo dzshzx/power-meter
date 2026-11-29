@@ -11,35 +11,32 @@ import (
 
 const (
 	taskPrefix = "PowerMeter.Logon."
-	// taskOwner marks the one task shape this program registers.
+	// taskOwner 标识本程序注册的唯一任务结构。
 	taskOwner     = "PowerMeter.Logon.v1"
 	taskArguments = "--autostart"
-	// taskSecurityPrefix: full control for SYSTEM and administrators; the
-	// same user's ordinary token may read, run and delete the task
-	// (including per-user uninstall), but cannot rewrite its elevated
-	// action. The protected DACL suppresses the scheduler's automatic extra
-	// principal ACE. The action itself lives in an admin-only folder.
+	// taskSecurityPrefix：授予 SYSTEM 与 Administrators 完全控制权；
+	// 同一用户的普通令牌仅可读取、运行和删除该任务（以支持每用户卸载），
+	// 但无法改写其提权动作。受保护的 DACL 会阻止任务计划程序自动追加主体 ACE。
+	// 任务执行的程序本身也位于仅管理员可写的目录中。
 	taskSecurityPrefix = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGXSD;;;"
 	taskNamespace      = "http://schemas.microsoft.com/windows/2004/02/mit/task"
 )
 
-// TaskName is the logon task of the user with this SID.
+// TaskName 返回指定 SID 对应的用户登录自启任务名。
 func TaskName(sid string) string { return taskPrefix + sid }
 
 func taskSecurity(sid string) string { return taskSecurityPrefix + sid + ")" }
 
 var (
-	// errForeignTask: a task with this program's name whose structure is not
-	// one this program registers (edited by the user or another program). It
-	// is never modified; removal treats it as not this program's startup.
+	// errForeignTask：存在同名任务，但其结构并非本程序注册的格式（由用户或其他程序修改）。
+	// 本程序绝不修改此类任务；移除自启时将其视为非本程序任务予以保留。
 	errForeignTask = errors.New("同名任务不属于本程序，未修改。")
-	// errBusy: another process holds the startup lock.
+	// errBusy：另一份程序正持有自启锁。
 	errBusy = errors.New("另一份程序正在修改自启，请稍后重试。")
 )
 
-// taskDefinition is the Task Scheduler XML, as far as this program writes or
-// reads it. Optional elements are pointers, so a missing one takes the
-// schema default when read.
+// taskDefinition 描述本程序读写的任务计划程序 XML 结构。
+// 可选元素使用指针字段，缺失时在解析阶段按架构默认值处理。
 type taskDefinition struct {
 	XMLName          xml.Name         `xml:"Task"`
 	Version          string           `xml:"version,attr,omitempty"`
@@ -110,7 +107,7 @@ type taskExec struct {
 	WorkingDirectory string `xml:"WorkingDirectory,omitempty"`
 }
 
-// anyElement counts elements of kinds this program never writes.
+// anyElement 用于统计本程序从不写入的元素类型。
 type anyElement struct {
 	XMLName xml.Name
 }
@@ -124,9 +121,8 @@ func valueOr[T any](p *T, fallback T) T {
 	return *p
 }
 
-// definition is the one task shape this program registers: a logon trigger
-// and an elevated interactive principal for the user, battery-, idle- and
-// network-independent, unlimited, single-instance, running target.
+// definition 生成本程序注册的唯一任务结构：为指定用户配置登录触发器与提权交互式主体，
+// 不受电池、空闲或网络状态限制，无运行时间上限，单实例运行 target。
 func definition(target, sid string) taskDefinition {
 	dir, _ := winapp.SplitPath(target)
 	return taskDefinition{
@@ -165,15 +161,13 @@ func (d taskDefinition) marshal() (string, error) {
 func parseTask(text string) (taskDefinition, error) {
 	var d taskDefinition
 	dec := xml.NewDecoder(strings.NewReader(text))
-	// The scheduler declares UTF-16, the encoding of the string it hands
-	// over; here the text is already decoded.
+	// 任务计划程序在导出的 XML 中声明编码为 UTF-16，但实际传入的字符串已完成解码。
 	dec.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
 	err := dec.Decode(&d)
 	return d, err
 }
 
-// accountSID maps an account name the scheduler wrote instead of a SID
-// (DOMAIN\user) to its SID, or "" when it does not map.
+// accountSID 将任务计划程序写入的账号名（如 DOMAIN\user）映射为 SID；无法映射时返回 ""。
 type accountSID func(name string) string
 
 func matchesUser(value, sid string, account accountSID) bool {
@@ -183,9 +177,8 @@ func matchesUser(value, sid string, account accountSID) bool {
 	return strings.TrimSpace(value) != "" && account != nil && strings.EqualFold(account(value), sid)
 }
 
-// inspectTask reads a registered task for the installation identity,
-// given this user's protected copy and its recorded source. A task in a
-// shape this program never registers is errForeignTask.
+// inspectTask 根据安装标识 identity、当前用户受保护副本及其记录的源路径解析已注册任务。
+// 若任务结构不属于本程序注册的格式，则返回 errForeignTask。
 func inspectTask(text, identity, sid, protectedExe, protectedSource string, account accountSID) (state, error) {
 	d, err := parseTask(text)
 	if err != nil {
@@ -215,15 +208,13 @@ func inspectTask(text, identity, sid, protectedExe, protectedSource string, acco
 	} else {
 		s.thisCopy = winapp.SamePath(target, identity)
 	}
-	// Only a task that runs the protected copy is working startup: one
-	// that runs a user-writable file can only have been registered by an
-	// elevated process other than this program.
+	// 仅运行受保护副本的任务才视为有效的开机自启：指向用户可写文件的提权任务
+	// 只能由本程序之外的其他提权进程注册。
 	s.enabled = valueOr(d.Settings.Enabled, true) && policy && settings && isProtected
 	return s, nil
 }
 
-// withCopy records the owner of this user's protected copy when it is not
-// this installation.
+// withCopy 在受保护副本的所有者不属于当前安装时，记录该其他安装路径。
 func withCopy(s state, copySource, identity string) state {
 	if copySource != "" && !winapp.SamePath(copySource, identity) {
 		s.otherCopy = copySource
@@ -261,8 +252,7 @@ func hasStartupSettings(s taskSettings) bool {
 		valueOr(s.MultipleInstancesPolicy, "IgnoreNew") == "IgnoreNew"
 }
 
-// zeroDuration reports whether an XML duration such as PT0S is zero, which
-// for a time limit means unlimited.
+// zeroDuration 判断诸如 PT0S 的 XML 时长是否为零；在运行时间限制中，零表示无限制。
 func zeroDuration(text string) bool {
 	rest, ok := strings.CutPrefix(strings.TrimSpace(text), "P")
 	digits := false

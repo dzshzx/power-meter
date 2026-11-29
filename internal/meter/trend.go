@@ -6,12 +6,11 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// TrendWindow is the trend's span in seconds.
+// TrendWindow 是走势窗口的时长（单位：秒）。
 const TrendWindow = 1800.0
 
-// trendPoint is one recorded second. A missing value is an N/A reading;
-// breakBefore marks a capture failure or a timing gap before it, so the line
-// never bridges unknown time.
+// trendPoint 表示记录的每秒数据。缺失值记为 N/A；
+// breakBefore 标记其前存在采集失败或时间断档，防止折线跨过未知时段直接相连。
 type trendPoint struct {
 	seconds     float64
 	whole       float64
@@ -21,9 +20,8 @@ type trendPoint struct {
 	breakBefore bool
 }
 
-// Trend is the last thirty minutes of both display boundaries, recorded from
-// the first reading whatever the selected mode. It lives in memory only: a
-// restart starts an empty trend.
+// Trend 保存最近 30 分钟内两种展示边界的数据；无论当前选择哪种模式，均从第一次读数起同步记录。
+// 数据仅存于内存，重启后重新记录。
 type Trend struct {
 	points       []trendPoint
 	firstSeconds float64
@@ -31,13 +29,13 @@ type Trend struct {
 	pendingBreak bool
 }
 
-// Count is the number of readings held.
+// Count 返回当前保存的读数条数。
 func (t *Trend) Count() int { return len(t.points) }
 
-// Add records one reading of both boundaries.
+// Add 记录一次同时包含两种功率边界的读数。
 func (t *Trend) Add(seconds float64, whole, battery *power.Sample) {
 	if n := len(t.points); n > 0 && seconds <= t.points[n-1].seconds {
-		// The capture clock restarted: earlier times no longer line up.
+		// 采集时钟已重置，早先的时间戳不再连续。
 		t.points = t.points[:0]
 		t.hasFirst = false
 	}
@@ -60,14 +58,14 @@ func (t *Trend) Add(seconds float64, whole, battery *power.Sample) {
 	t.points = t.points[drop:]
 }
 
-// Break marks a failed capture: the next reading starts a new line.
+// Break 标记一次采集失败，下一次有效读数将另起一段折线。
 func (t *Trend) Break() {
 	if len(t.points) > 0 {
 		t.pendingBreak = true
 	}
 }
 
-// Series copies one boundary's trend.
+// Series 复制指定功率边界的走势序列。
 func (t *Trend) Series(mode Mode) *TrendSeries {
 	n := len(t.points)
 	s := &TrendSeries{seconds: make([]float64, n), values: make([]float64, n), ok: make([]bool, n), breaks: make([]bool, n)}
@@ -95,23 +93,20 @@ func (t *Trend) Series(mode Mode) *TrendSeries {
 	return s
 }
 
-// TrendBucket is one pixel column of the trend: the envelope and mean of its
-// readings.
+// TrendBucket 表示走势图中的一列像素：包含该时段内读数的上下界包络与均值。
 type TrendBucket struct {
 	HasData bool
 	Min     float64
 	Max     float64
 	Mean    float64
-	// Seconds is the readings' mean time, so the line passes where they were.
+	// Seconds 是该列内读数的平均时刻，使折线经过实际采样位置。
 	Seconds float64
-	// ConnectedToPrevious is false after an N/A reading, a failure or a gap.
+	// ConnectedToPrevious 在出现 N/A 读数、采集失败或时间断档后为 false。
 	ConnectedToPrevious bool
 }
 
-// TrendSeries is an immutable copy of one boundary's trend. Until thirty
-// minutes are recorded the window starts at the first reading and fills to
-// the right; afterwards it ends at the latest reading. Values are never
-// stretched across the window.
+// TrendSeries 是单个功率边界走势数据的只读副本。记录满 30 分钟前，窗口从第一次读数开始向右填充；
+// 满 30 分钟后，窗口右端对齐最新读数。数据不会在横轴上被拉伸填满。
 type TrendSeries struct {
 	seconds  []float64
 	values   []float64
@@ -122,16 +117,16 @@ type TrendSeries struct {
 	Recorded float64
 }
 
-// End is the right edge of the window.
+// End 返回窗口右边界对应的时刻。
 func (s *TrendSeries) End() float64 { return s.Start + TrendWindow }
 
-// Full reports whether thirty minutes are recorded.
+// Full 返回是否已记录满 30 分钟。
 func (s *TrendSeries) Full() bool { return s.Recorded >= TrendWindow }
 
-// Count is the number of readings, available or not.
+// Count 返回读数总条数（含不可用读数）。
 func (s *TrendSeries) Count() int { return len(s.seconds) }
 
-// HasData reports whether the window holds any available reading.
+// HasData 返回窗口内是否至少包含一条有效读数。
 func (s *TrendSeries) HasData() bool {
 	for i := range s.values {
 		if s.ok[i] && s.seconds[i] >= s.Start {
@@ -141,7 +136,7 @@ func (s *TrendSeries) HasData() bool {
 	return false
 }
 
-// Latest is the latest reading, if it was available.
+// Latest 返回最新一次有效读数（若可用）。
 func (s *TrendSeries) Latest() (float64, bool) {
 	n := len(s.values)
 	if n == 0 {
@@ -150,8 +145,8 @@ func (s *TrendSeries) Latest() (float64, bool) {
 	return s.values[n-1], s.ok[n-1]
 }
 
-// Peak is the largest magnitude in the window with its sign and time: the
-// same rule as the 5-minute peak. The earliest reading wins a tie.
+// Peak 返回窗口内绝对值最大的读数及其时刻和正负号，规则与 5 分钟峰值一致；
+// 绝对值相同时取较早的读数。
 func (s *TrendSeries) Peak() (at, watts float64, found bool) {
 	for i, v := range s.values {
 		if !s.ok[i] || s.seconds[i] < s.Start {
@@ -164,10 +159,8 @@ func (s *TrendSeries) Peak() (at, watts float64, found bool) {
 	return at, watts, found
 }
 
-// Buckets groups the window into equal time columns (at most one per two
-// seconds, so 1 Hz readings never leave empty columns inside a run). Each
-// keeps min, max and mean, so the peak survives downsampling in the
-// envelope.
+// Buckets 将窗口划分为等宽时间列（最多每 2 秒一列，保证 1 Hz 采样在连续时段内不会出现空列）。
+// 每列保留最小值、最大值和均值，使降采样后的包络线仍能反映峰值。
 func (s *TrendSeries) Buckets(columns int) []TrendBucket {
 	count := max(1, min(columns, int(TrendWindow/2)))
 	buckets := make([]TrendBucket, count)
@@ -191,14 +184,12 @@ func (s *TrendSeries) Buckets(columns int) []TrendBucket {
 		index := min(count-1, max(0, int(math.Floor((at-s.Start)/width))))
 		b := &buckets[index]
 		if index != last {
-			// The first reading of a column joins the previous column only if
-			// nothing missing came in between.
+			// 仅当两列之间没有缺失读数时，当前列的首个读数才与上一列相连。
 			*b = TrendBucket{HasData: true, Min: v, Max: v, ConnectedToPrevious: last >= 0 && !gap}
 			gap = false
 			last = index
 		} else {
-			// A gap inside one column stays pending, so the line still breaks
-			// after this column.
+			// 同一列内部若出现断档，需保持断开标记，使折线在此列之后断开。
 			b.Min = math.Min(b.Min, v)
 			b.Max = math.Max(b.Max, v)
 		}
@@ -215,7 +206,7 @@ func (s *TrendSeries) Buckets(columns int) []TrendBucket {
 	return buckets
 }
 
-// Ticks returns evenly spaced, rounded axis values covering min to max.
+// Ticks 返回覆盖 [lo, hi] 的等距取整坐标轴刻度。
 func Ticks(lo, hi float64, intervals int) []float64 {
 	intervals = max(intervals, 1)
 	if math.IsNaN(lo) || math.IsNaN(hi) {

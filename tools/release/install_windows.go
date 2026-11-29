@@ -15,18 +15,15 @@ import (
 const (
 	uninstallRoot = `Software\Microsoft\Windows\CurrentVersion\Uninstall\`
 	uninstallKey  = uninstallRoot + "io.github.dzshzx.powermeter"
-	// oldUninstallKey is the Inno Setup entry of Power Meter 1.5 and earlier.
+	// oldUninstallKey 是 Power Meter 1.5 及更早版本的 Inno Setup 卸载注册表项。
 	oldUninstallKey = uninstallRoot + "{FDDC9FC9-109E-4B41-AE4A-BA30420295D0}_is1"
 	shortcutName    = "Power Meter.lnk"
-	// installedNotices is the notices file the installer writes beside the
-	// program.
+	// installedNotices 是安装程序在应用同目录下写入的第三方许可声明文件。
 	installedNotices = "THIRD-PARTY-NOTICES.txt"
 )
 
-// runInstallTest installs, upgrades and uninstalls the installer of a mygo
-// build silently for the current user, after checking that it refuses to
-// install over Power Meter 1.5 or earlier. It refuses to run where Power
-// Meter is installed.
+// runInstallTest 在确认本机尚未安装 Power Meter 后，验证 mygo 构建的安装程序
+// 拒绝覆盖安装 1.5 及更早版本，随后对当前用户执行静默安装、覆盖安装及静默卸载测试。
 func runInstallTest(args []string) error {
 	fs := flag.NewFlagSet("install-test", flag.ContinueOnError)
 	version := fs.String("version", "", "the installer's version X.Y.Z")
@@ -108,8 +105,8 @@ func install(setup, version string) error {
 	return smokeSelfTest(exe, os.TempDir())
 }
 
-// uninstall runs the uninstaller silently. It goes on from a copy of itself,
-// so the test waits for the folder and the entry to go.
+// uninstall 静默运行卸载程序。由于卸载器会复制自身以完成清理，
+// 测试需轮询等待安装目录和注册表项彻底清除。
 func uninstall() error {
 	dir := installLocation()
 	if err := run(filepath.Join(dir, "Uninstall.exe"), "/S"); err != nil {

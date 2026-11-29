@@ -10,8 +10,7 @@ import (
 
 func near(actual, expected float64) bool { return math.Abs(actual-expected) < 1e-9 }
 
-// battery is the fixture reading of one pack: the state follows the flags
-// and the sign of watts.
+// battery 生成单个电池包的测试读数：供电状态依据标志位和功率正负号确定。
 func battery(online, charging, rateAvailable bool, watts float64) *power.BatteryReading {
 	r := power.NewBatteryReading()
 	r.ActiveBatteryCount = 1
@@ -46,8 +45,7 @@ func TestRates(t *testing.T) {
 	}{
 		{name: "charging, charge rate known", state: power.ExternalPowerCharging, charge: 43802, voltage: 12000,
 			rate: true, watts: 43.802, voltageOK: true, currentOK: true, volts: 12, amps: 43.802 / 12},
-		// The rate for the direction in effect is unknown, so nothing may be
-		// presented as a measurement.
+		// 当前方向对应的速率未知，绝不能将另一方向的值作为实测结果展示。
 		{name: "charging, only discharge rate known", state: power.ExternalPowerCharging, charge: unknown,
 			reason: "电池充电速率不可用"},
 		{name: "discharging, discharge rate known", state: power.BatteryDischarging, discharge: 25000,
@@ -56,11 +54,10 @@ func TestRates(t *testing.T) {
 			reason: "电池放电速率不可用"},
 		{name: "supplementing on AC uses the discharge rate", state: power.ExternalPowerSupplemented,
 			discharge: 5000, voltage: 15000, rate: true, watts: -5, voltageOK: true, currentOK: true, volts: 15, amps: 5.0 / 15},
-		// Neither direction while external power is present is a real zero.
+		// 接外电且无充放电时为真实的零值。
 		{name: "online idle battery reports a known zero", state: power.ExternalPowerIdle, charge: unknown,
 			discharge: unknown, rate: true},
-		// Offline without a direction: calling that a measured zero would
-		// fabricate a whole-system reading.
+		// 未插电且方向未知：若视为实测零值会凭空捏造整机功率读数。
 		{name: "offline battery without a direction is unavailable", state: power.BatteryDirectionUnknown,
 			charge: unknown, discharge: unknown, voltage: 12000, reason: "未插电时无法判断电池充放电方向", voltageOK: true, volts: 12},
 		{name: "contradictory flags have no rate", state: power.SupplyInconsistent, charge: 1000, discharge: 1000,
@@ -208,7 +205,7 @@ func TestWMIValues(t *testing.T) {
 		want uint32
 	}{
 		{nil, unknownRate},
-		{int32(-1), unknownRate}, // CIM uint32 arrives as a signed VARIANT
+		{int32(-1), unknownRate}, // CIM uint32 以有符号 VARIANT 传入
 		{int32(28388), 28388},
 		{uint32(15462), 15462},
 		{int64(-5), unknownRate},

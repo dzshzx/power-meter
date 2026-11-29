@@ -15,30 +15,26 @@ import (
 	"strings"
 )
 
-// The faces are cut down to the characters the app can show: those of its
-// own text, read from the strings of its Go code and from the catalogs,
-// and the ASCII, Latin-1 and punctuation that text from Windows and the
-// hardware mostly holds. A character beyond them, as in a Windows error
-// message, falls back to a font of the system's. The cut keeps every
-// layout feature, the hinting and every name record, the copyright and the
-// licence among them; HarfBuzz's hb-subset makes it.
+// 字体裁剪仅保留应用可能显示的字符：包括 Go 代码字符串和语言目录中的全部自有文本，
+// 以及 Windows 和硬件信息中常见的 ASCII、Latin-1 与标点符号。超出此范围的字符
+// （例如 Windows 错误信息中的生僻字符）会回退到系统字体。裁剪过程保留全部排版特性、
+// 字形提示（hinting）及所有名称记录（含版权与许可声明），由 HarfBuzz 的 hb-subset 完成。
 
-// charactersFile, in internal/fonts, holds the text the faces were cut
-// for; it is not embedded with them.
+// charactersFile 位于 internal/fonts，记录字体裁剪所依据的字符集，不随字体一起嵌入。
 const charactersFile = "characters.txt"
 
-// kept are the ranges of characters kept whatever the code says.
+// kept 为无论代码是否引用都始终保留的字符区间。
 var kept = [][2]rune{
 	{0x20, 0x7e},     // ASCII
 	{0xa0, 0xff},     // Latin-1
-	{0x2010, 0x205e}, // general punctuation
-	{0x3000, 0x303f}, // CJK symbols and punctuation
-	{0xff01, 0xff5e}, // fullwidth forms
+	{0x2010, 0x205e}, // 常用标点
+	{0x3000, 0x303f}, // 中日韩符号与标点
+	{0xff01, 0xff5e}, // 全角字符
 }
 
-// characters is the text the faces are cut for: each character of kept,
-// of the string and rune literals of the Go code under root's internal and
-// cmd but its tests, and of the catalogs in root's locales, once, in order.
+// characters 返回用于字体裁剪的字符集，去重并排序，包含 kept 区间、
+// root 下 internal 和 cmd 目录（不含测试）中 Go 代码的字符串与字符字面量，
+// 以及 root/locales 目录下语言目录的全部字符。
 func characters(root string) (string, error) {
 	set := map[rune]bool{}
 	for _, r := range kept {
@@ -69,8 +65,7 @@ func characters(root string) (string, error) {
 	return string(runes), nil
 }
 
-// literals gives add the value of each string and rune literal of the Go
-// files under dir but the tests.
+// literals 遍历 dir 下非测试 Go 文件中的所有字符串与字符字面量，并传入 add。
 func literals(dir string, add func(string)) error {
 	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -97,7 +92,7 @@ func literals(dir string, add func(string)) error {
 	})
 }
 
-// catalogs gives add every key and text of the JSON catalogs in dir.
+// catalogs 遍历 dir 下所有 JSON 语言目录的键和文本，并传入 add。
 func catalogs(dir string, add func(string)) error {
 	names, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil {
@@ -133,8 +128,7 @@ func walkJSON(v any, add func(string)) {
 	}
 }
 
-// subset cuts the face in the file font down to the characters of the file
-// text, into the file dest.
+// subset 将 font 字体文件按 text 文件中的字符集裁剪后输出到 dest。
 func subset(font, text, dest string) error {
 	tmp := dest + ".tmp"
 	cmd := exec.Command("hb-subset", "--font-file="+font, "--text-file="+text, "--output-file="+tmp,

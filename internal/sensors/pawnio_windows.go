@@ -15,13 +15,12 @@ import (
 	thirdparty "github.com/dzshzx/power-meter/third_party"
 )
 
-// pawnIOUninstallKey is where PawnIO records its installation. Its directory
-// is deliberately not on PATH, and this program does not modify PATH.
+// pawnIOUninstallKey 是 PawnIO 记录安装路径的注册表键；
+// 驱动安装目录不会加入 PATH，本程序也不修改 PATH。
 const pawnIOUninstallKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO`
 
-// newPawnIO opens PawnIO with the IntelMSR module and reads the RAPL energy
-// unit. On any failure the sensor keeps the reason; a handle that was
-// opened is still released by close.
+// newPawnIO 打开 PawnIO、加载 IntelMSR 模块并读取 RAPL 能量单位。
+// 任意步骤失败都会记录不可用原因；已打开的句柄仍可通过 close 释放。
 func newPawnIO() *pawnIOSensor {
 	s := &pawnIOSensor{}
 	lib, reason := openPawnIOLib()
@@ -61,8 +60,7 @@ func newPawnIO() *pawnIOSensor {
 	return s
 }
 
-// openPawnIOLib finds PawnIO's installation and loads its PawnIOLib.dll by
-// full path.
+// openPawnIOLib 查找 PawnIO 安装目录并按完整路径加载 PawnIOLib.dll。
 func openPawnIOLib() (*pawnIOLib, string) {
 	dir, ok := pawnIOInstallDir()
 	if !ok {
@@ -117,7 +115,7 @@ func executableDir() string {
 	return filepath.Dir(exe)
 }
 
-// pawnIOLib is PawnIOLib.dll's C interface. Every call returns an HRESULT.
+// pawnIOLib 封装 PawnIOLib.dll 的 C 接口，所有调用均返回 HRESULT。
 type pawnIOLib struct {
 	open, load, execute, closeProc *windows.Proc
 	handle                         uintptr

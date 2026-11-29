@@ -15,20 +15,17 @@ import (
 const (
 	instancePrefix = `Local\PowerMeter.`
 	restorePrefix  = `Local\PowerMeter.Restore.`
-	// handoffWait is how long the elevated copy waits for the process that
-	// started it to let go of the lock.
+	// handoffWait 是提权后的新进程等待发起提权的原进程释放单实例锁的最长时间。
 	handoffWait = 15 * time.Second
-	// asfwAny lets whichever process the restore reaches take the
-	// foreground.
+	// asfwAny 允许恢复请求所到达的任意进程将自身窗口切到前台。
 	asfwAny = ^uintptr(0)
 )
 
-// errRestore: the restore request could not be set up.
+// errRestore 表示未能成功创建或初始化窗口恢复事件。
 var errRestore = errors.New("无法初始化窗口恢复通知。")
 
-// objectSecurity grants the user full access to a named object, at medium
-// integrity: an ordinary launch must be able to open what an elevated
-// instance created, so it can wait on the lock or ask for the window.
+// objectSecurity 为命名内核对象授予当前用户完全访问权限并设为中等完整性级别，
+// 使普通权限启动的进程也能打开提权实例创建的对象，从而等待其释放锁或请求恢复窗口。
 func objectSecurity(sid string) (*windows.SecurityAttributes, error) {
 	sd, err := windows.SecurityDescriptorFromString("D:P(A;;GA;;;" + sid + ")S:(ML;;NW;;;ME)")
 	if err != nil {
@@ -39,9 +36,8 @@ func objectSecurity(sid string) (*windows.SecurityAttributes, error) {
 	return sa, nil
 }
 
-// Instance is this installation's single-instance lock. A Windows mutex
-// belongs to the thread that took it, so a dedicated thread holds it until
-// Close.
+// Instance 表示当前安装实例的单实例互斥锁。Windows 互斥量归属于获取它的线程，
+// 因此由专用 OS 线程一直持有直到调用 Close。
 type Instance struct {
 	key     string
 	sid     string
@@ -54,11 +50,10 @@ type Instance struct {
 	listened chan struct{}
 }
 
-// Acquire takes the lock of the installation identity for this user. ok is
-// false when another instance holds it: an ordinary launch then calls
-// RestoreExisting and exits, a logon launch (--autostart) exits quietly.
-// The elevated copy started by TryElevate passes handoff and waits up to 15
-// seconds for the process that started it to exit.
+// Acquire 尝试为当前用户获取指定安装标识的单实例锁。当已有其他实例持有该锁时
+// ok 返回 false：普通启动随后会调用 RestoreExisting 并退出，而自启启动
+// （--autostart）则直接静默退出。由 TryElevate 启动的提权副本传入 handoff=true，
+// 最多等待 15 秒以待原进程退出并释放锁。
 func Acquire(identity string, handoff bool) (inst *Instance, ok bool, err error) {
 	sid, err := UserSID()
 	if err != nil {
@@ -93,8 +88,7 @@ func Acquire(identity string, handoff bool) (inst *Instance, ok bool, err error)
 	return inst, true, nil
 }
 
-// lockMutex opens or creates the named mutex and waits for it on the
-// calling thread, which then owns it.
+// lockMutex 创建或打开命名互斥量并在当前调用线程上等待获取所有权。
 func lockMutex(name, sid string, handoff bool) (windows.Handle, bool, error) {
 	sa, err := objectSecurity(sid)
 	if err != nil {
@@ -106,8 +100,8 @@ func lockMutex(name, sid string, handoff bool) (windows.Handle, bool, error) {
 	}
 	h, err := windows.CreateMutex(sa, false, n)
 	if h == 0 {
-		// A higher-integrity holder can deny an ordinary launch a handle;
-		// its lock still prevents duplicates.
+		// 若已有高完整性级别进程持有该互斥量，普通进程可能因拒绝访问而拿不到句柄，
+		// 但这仍说明已存在运行中实例，可直接视为未抢到锁。
 		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && !handoff {
 			return 0, false, nil
 		}
@@ -127,11 +121,9 @@ func lockMutex(name, sid string, handoff bool) (windows.Handle, bool, error) {
 	return h, false, err
 }
 
-// Listen calls onRestore each time another launch of this installation asks
-// for the window (RestoreExisting), on a goroutine of its own: post to the
-// UI thread from there. Only this parameter-free request crosses integrity
-// levels, so an ordinary launch can restore an elevated instance; nothing
-// else is exposed.
+// Listen 在独立 goroutine 中监听来自同一安装实例的窗口恢复请求（RestoreExisting），
+// 每次收到请求时调用 onRestore（回调内需切回 UI 线程）。仅暴露此无参数信号跨越
+// 完整性边界，使普通权限启动能够唤醒已提权的实例，不对外暴露其他控制渠道。
 func (i *Instance) Listen(onRestore func()) error {
 	i.mu.Lock()
 	defer i.mu.Unlock()
@@ -170,8 +162,7 @@ func (i *Instance) Listen(onRestore func()) error {
 	return nil
 }
 
-// Close stops listening and releases the lock. The process exiting
-// releases it too.
+// Close 停止监听恢复事件并释放单实例锁。进程退出时系统也会自动释放该锁。
 func (i *Instance) Close() {
 	i.closed.Do(func() {
 		i.mu.Lock()
@@ -186,9 +177,8 @@ func (i *Instance) Close() {
 	})
 }
 
-// RestoreExisting asks the running instance of identity to show its window,
-// for up to two seconds while that instance is still starting. It reports
-// whether an instance took the request.
+// RestoreExisting 请求正在运行的同安装实例显示其窗口；若对方仍在启动中，最多等待 2 秒。
+// 返回是否成功发出恢复通知。
 func RestoreExisting(identity string) bool {
 	sid, err := UserSID()
 	if err != nil {
@@ -200,8 +190,7 @@ func RestoreExisting(identity string) bool {
 	}
 	for range 20 {
 		if request, err := windows.OpenEvent(windows.EVENT_MODIFY_STATE, false, name); err == nil {
-			// This launch was just started by the user, so it may hand
-			// the foreground on; the instance shows its window next.
+			// 当前进程刚由用户主动启动，具备前台权限，可将其转交给随后显示窗口的实例。
 			_, _, _ = procAllowSetFg.Call(asfwAny)
 			err = windows.SetEvent(request)
 			_ = windows.CloseHandle(request)
@@ -214,10 +203,9 @@ func RestoreExisting(identity string) bool {
 	return false
 }
 
-// WithLock runs fn while holding the per-user named mutex Local\<name>,
-// waiting up to wait for another holder. held is false when the wait ran
-// out and fn did not run. The calling goroutine stays on one thread for
-// the duration, as the mutex requires.
+// WithLock 在持有当前用户命名互斥量 Local\<name> 期间执行 fn，最多等待 wait 时长。
+// 若超时未获取到锁，held 返回 false 且不执行 fn。调用期间当前 goroutine 会绑定到
+// 同一 OS 线程，以满足 Windows 互斥量的线程归属要求。
 func WithLock(name string, wait time.Duration, fn func() error) (held bool, err error) {
 	sid, err := UserSID()
 	if err != nil {

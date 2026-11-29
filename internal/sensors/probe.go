@@ -9,12 +9,9 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// Probe discovers the sources, takes one baseline sample and then one
-// sample a second for seconds seconds (at least one), and returns the
-// --power-probe report. Source availability is a per-machine hardware and
-// firmware fact, so users and bug reports see the discovery result directly
-// rather than inferring it from a greyed-out label. Reasons stay in their
-// Chinese source form.
+// Probe 探测本机数据源，先采集一次基准读数，随后每秒采集一次并持续 seconds 秒（至少 1 秒），
+// 返回 --power-probe 诊断报告。数据源可用性取决于单机硬件与固件事实，
+// 直接展示探测结果可避免用户和排障人员仅凭灰显标签猜测原因；不可用原因保持中文源文案。
 func Probe(seconds int) string {
 	src := New()
 	defer src.Close()
@@ -35,9 +32,8 @@ func probe(src *Sources, seconds int, elevated bool, sleep func(time.Duration)) 
 	line("  EMI discovery errors: " + describeList(src.EMIDiscoveryErrors()))
 	line("")
 
-	// The energy counters are cumulative, so one tick establishes the
-	// baselines before any figure exists. It is taken outside the reported
-	// window so that seconds is the number of rows.
+	// 能量计数器为累计值，须先采样一次建立基准后才能算出功率；
+	// 基准采样置于统计窗口之外，确保输出行数恰好等于 seconds。
 	sleep(time.Second)
 	src.Capture()
 
@@ -59,7 +55,7 @@ func columns(t, battery, cpu, platform, whole string) string {
 	return fmt.Sprintf("%-7s %-14s %-14s %-14s %s", t, battery, cpu, platform, whole)
 }
 
-// probeTimeLayout is the round-trip form of a local time with its offset.
+// probeTimeLayout 是包含本地时区偏移的精确时间戳格式。
 const probeTimeLayout = "2006-01-02T15:04:05.0000000-07:00"
 
 func describeBattery(s *power.Snapshot) string {
@@ -82,9 +78,8 @@ func describeList(items []string) string {
 	return strings.Join(items, ", ")
 }
 
-// describeWholeSystem names the boundary beside the value, because the
-// whole-system boundary changes with the supply state and a fixed column
-// heading would imply the wrong one.
+// describeWholeSystem 在整机功率数值旁标注实际电气边界，
+// 因为该边界随供电状态变化，固定列标题会造成误导。
 func describeWholeSystem(s *power.Sample) string {
 	value := describe(s)
 	if !s.IsAvailable() {

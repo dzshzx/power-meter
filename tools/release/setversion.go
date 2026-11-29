@@ -9,13 +9,12 @@ import (
 	"regexp"
 )
 
-// placeholder is mygo.json's version in the repository: a local build is
-// 0.0.0, and only the release build carries a real version.
+// placeholder 是代码库中 mygo.json 的默认占位版本号：本地构建使用 0.0.0，
+// 仅在发版构建时写入真实版本号。
 var placeholder = []byte(`"version": "0.0.0"`)
 
-// runSetVersion writes the release version into mygo.json, for mygo build
-// to stamp on the executable and the installer. The change is not
-// committed.
+// runSetVersion 将发版版本号写入 mygo.json，供 mygo build 写入可执行文件与安装程序。
+// 该改动不提交到仓库。
 func runSetVersion(args []string) error {
 	fs := flag.NewFlagSet("set-version", flag.ContinueOnError)
 	version := fs.String("version", "", "release version X.Y.Z")

@@ -11,12 +11,10 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TrayIconSize is the tray image's edge in pixels; Windows scales it to the
-// notification area's size.
+// TrayIconSize 为托盘图标边长（像素）；Windows 会将其缩放到通知区域尺寸。
 const TrayIconSize = 64
 
-// TrayIcon draws the tray image: the reading's figures in white on a tile
-// of the supply's colour.
+// TrayIcon 绘制托盘图标：在对应供电状态底色的圆角磁贴上绘制白色功率数字。
 func TrayIcon(glyph string, accent power.Accent) []byte {
 	ensureFonts()
 	p := &trayPainter
@@ -30,23 +28,21 @@ func TrayIcon(glyph string, accent power.Accent) []byte {
 	return encode(p.tester.Image())
 }
 
-// trayPainter draws every tray image as another frame of one renderer
-// kept for the process. Each renderer has a text system of its own that
-// registers the app's fonts natively and never releases them (about 23 MB
-// with MiSans), and the tray is drawn again whenever its figures change,
-// which with Psys is every second.
+// trayPainter 复用进程级单个渲染器持续绘制每一帧托盘图标。每个渲染器都持有
+// 独立的文本系统，会在原生层注册应用字体且永不释放（加载 MiSans 约占 23 MB）；
+// 而托盘图标在读数变化时就会重绘，读取 Psys 时每秒都会刷新一次。
 //
-// Workaround for upstream egoist/mygo#1902 (ui.Render fixed in #1948 and #2087;
-// per-Tester leak tracked in #1903). When upgrading mygo to a release carrying
-// #1948 and #2087, verify with internal/gui/tray_windows_test.go and either
-// switch back to ui.Render or keep the single Tester and update this comment.
+// 此处为规避上游 egoist/mygo#1902 的临时方案（ui.Render 已在 #1948 与 #2087 修复；
+// 每个 Tester 的内存泄漏追踪见 #1903）。后续升级 mygo 至包含 #1948 与 #2087 的版本时，
+// 需运行 internal/gui/tray_windows_test.go 验证，决定改回 ui.Render 或保留单 Tester
+// 并更新本注释。
 var trayPainter struct {
 	sync.Mutex
 	tester *ui.Tester
 	image  trayImage
 }
 
-// trayImage is what one tray image shows.
+// trayImage 表示单张托盘图标要绘制的内容。
 type trayImage struct {
 	glyph string
 	tile  ui.Color
@@ -59,8 +55,7 @@ func (m *trayImage) view(c *ui.Context) {
 	})
 }
 
-// AppIcon draws the app's mark at size pixels: the window's title, the
-// installer and the tray before the first reading use it.
+// AppIcon 按指定像素尺寸绘制应用标志，用于窗口标题栏、安装程序及首帧读数前的托盘图标。
 func AppIcon(size int) []byte {
 	return encode(ui.Render(func(c *ui.Context) {
 		transparent(c)
@@ -83,8 +78,7 @@ func drawTrayIcon(pt *ui.Painter, r ui.Rect, glyph string, tile ui.Color) {
 	pt.RichText(r.X+(r.W-w)/2, r.Y+(r.H-h)/2+r.H/64, 0, s)
 }
 
-// drawAppMark is a white battery on a green rounded tile, as the program's
-// icon.
+// drawAppMark 绘制应用标志：绿色圆角底块配白色电池图标。
 func drawAppMark(pt *ui.Painter, r ui.Rect) {
 	inset := r.W / 32
 	box := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
@@ -93,12 +87,10 @@ func drawAppMark(pt *ui.Painter, r ui.Rect) {
 	pt.Icon(icon(iconBatteryMedium, 2), ui.Rect{X: r.X + (r.W-glyph)/2, Y: r.Y + (r.H-glyph)/2, W: glyph, H: glyph}, white)
 }
 
-// ensureFonts registers MiSans before the first drawing; the faces fall
-// back to the system's fonts if that fails.
+// ensureFonts 在首次绘制前注册 MiSans 字体；若失败则回退到系统字体。
 func ensureFonts() { _ = fonts.Register() }
 
-// transparent clears the window background, so an icon's corners show
-// what is behind it.
+// transparent 将窗口背景设为透明，使图标四角透出底层背景。
 func transparent(c *ui.Context) {
 	t := *c.Theme()
 	t.Background = ui.Transparent

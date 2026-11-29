@@ -4,7 +4,7 @@ package settings
 
 import "sync"
 
-// Off Windows the settings live in memory, for tests and previews.
+// 非 Windows 平台将设置保存在内存中，供测试与界面预览使用。
 var (
 	mu     sync.Mutex
 	values = map[string]string{}

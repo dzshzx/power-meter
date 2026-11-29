@@ -12,31 +12,26 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// Task Scheduler 2.0 constants.
+// Task Scheduler 2.0 常量。
 const (
 	// TASK_CREATE_OR_UPDATE | TASK_DONT_ADD_PRINCIPAL_ACE |
-	// TASK_IGNORE_REGISTRATION_TRIGGERS. Without the second flag the
-	// scheduler adds its own ACE for the principal and drops the DACL's
-	// protection.
+	// TASK_IGNORE_REGISTRATION_TRIGGERS。若缺少第二个标志，任务计划程序会
+	// 自动为主体追加一条 ACE 并破坏 DACL 的继承保护。
 	taskRegisterFlags = 0x6 | 0x10 | 0x20
-	// taskLogonInteractiveToken: run in the user's session, no password.
+	// taskLogonInteractiveToken：在当前用户会话中运行，无需存储密码。
 	taskLogonInteractiveToken = 3
-	// rpcChangedMode: COM is already set up on this thread in the other
-	// apartment model, which the scheduler accepts as well.
+	// rpcChangedMode：当前线程已按另一种套间模型初始化 COM，任务计划程序同样支持该模式。
 	rpcChangedMode = 0x80010106
 )
 
-// scheduler is a connection to the root folder of the Task Scheduler,
-// through its scripting COM interface. No service, password or external
-// executable is needed.
+// scheduler 通过脚本化 COM 接口连接到任务计划程序根目录，无需额外服务、密码或外部可执行文件。
 type scheduler struct {
 	folder *ole.IDispatch
 }
 
-// withScheduler runs fn on a thread of its own with COM set up and a
-// scheduler connection. The thread is never handed back: it ends with the
-// goroutine, and its COM state with it. fn may take named mutexes, which
-// stay on this thread.
+// withScheduler 在独立线程上初始化 COM 并建立任务计划程序连接后执行 fn。
+// 该线程不会归还给调度器：随 goroutine 结束而退出，COM 状态亦随之释放。
+// fn 可在此线程上持有命名互斥体。
 func withScheduler(fn func(*scheduler) error) error {
 	result := make(chan error, 1)
 	go func() {
@@ -48,7 +43,7 @@ func withScheduler(fn func(*scheduler) error) error {
 
 func connect(fn func(*scheduler) error) error {
 	switch err := ole.CoInitializeEx(0, ole.COINIT_MULTITHREADED); {
-	case err == nil, hresult(err) == 1: // S_FALSE: already set up here
+	case err == nil, hresult(err) == 1: // S_FALSE：当前线程已初始化 COM
 		defer ole.CoUninitialize()
 	case hresult(err) != rpcChangedMode:
 		return err
@@ -74,7 +69,7 @@ func connect(fn func(*scheduler) error) error {
 	return fn(&scheduler{folder: root.ToIDispatch()})
 }
 
-// call invokes a method and returns its result, which the caller clears.
+// call 调用 COM 对象方法并返回结果，由调用方负责释放该 VARIANT。
 func call(object *ole.IDispatch, method string, args ...any) (*ole.VARIANT, error) {
 	v, err := oleutil.CallMethod(object, method, args...)
 	return v, comError(err)
@@ -88,8 +83,7 @@ func callAndClear(object *ole.IDispatch, method string, args ...any) error {
 	return err
 }
 
-// task opens a registered task; found is false when there is none of that
-// name.
+// task 打开已注册的计划任务；若不存在同名任务，found 返回 false。
 func (s *scheduler) task(name string) (task *ole.VARIANT, found bool, err error) {
 	v, err := call(s.folder, "GetTask", name)
 	switch {
@@ -101,8 +95,7 @@ func (s *scheduler) task(name string) (task *ole.VARIANT, found bool, err error)
 	return nil, false, err
 }
 
-// taskXML is the registered task's XML; found is false when there is no
-// task of that name.
+// taskXML 读取已注册任务的 XML；若不存在同名任务，found 返回 false。
 func (s *scheduler) taskXML(name string) (text string, found bool, err error) {
 	task, found, err := s.task(name)
 	if !found {
@@ -117,8 +110,7 @@ func (s *scheduler) taskXML(name string) (text string, found bool, err error) {
 	return v.ToString(), true, nil
 }
 
-// register creates or replaces the task, for the user with sid and with
-// the given security descriptor.
+// register 为指定 SID 的用户创建或更新计划任务，并应用给定的安全描述符。
 func (s *scheduler) register(name, text, sid, sddl string) error {
 	return callAndClear(s.folder, "RegisterTask", name, text, int32(taskRegisterFlags), sid, nil,
 		int32(taskLogonInteractiveToken), sddl)
@@ -132,7 +124,7 @@ func (s *scheduler) delete(name string) error {
 	return err
 }
 
-// run starts the task on demand, as its logon trigger would.
+// run 立即按需启动计划任务（效果等同于登录触发）。
 func (s *scheduler) run(name string) error {
 	task, found, err := s.task(name)
 	if !found {
@@ -142,8 +134,7 @@ func (s *scheduler) run(name string) error {
 	return callAndClear(task.ToIDispatch(), "Run", nil)
 }
 
-// security is the task's security descriptor (owner, group and DACL) in
-// SDDL.
+// security 以 SDDL 字符串形式返回计划任务的安全描述符（所有者、主组与 DACL）。
 func (s *scheduler) security(name string) (string, error) {
 	task, found, err := s.task(name)
 	if !found {
@@ -159,8 +150,7 @@ func (s *scheduler) security(name string) (string, error) {
 	return v.ToString(), nil
 }
 
-// comFailure is a COM error with the HRESULT behind it and the scheduler's
-// own description.
+// comFailure 封装 COM 调用错误及其底层的 HRESULT 与任务计划程序返回的描述文本。
 type comFailure struct {
 	code uint32
 	text string
@@ -168,9 +158,8 @@ type comFailure struct {
 
 func (e *comFailure) Error() string { return e.text }
 
-// comError keeps the code the scheduler reported inside a dispatch
-// exception, with its description or else the system's message for the
-// code.
+// comError 提取任务计划程序在调度异常中返回的错误码，并优先使用其描述文本，
+// 否则回退为系统针对该错误码的描述。
 func comError(err error) error {
 	var oe *ole.OleError
 	if !errors.As(err, &oe) {
@@ -198,8 +187,7 @@ func hresult(err error) uint32 {
 	return 0
 }
 
-// notFound: HRESULT_FROM_WIN32 of ERROR_FILE_NOT_FOUND or
-// ERROR_PATH_NOT_FOUND.
+// notFound 判断是否为 ERROR_FILE_NOT_FOUND 或 ERROR_PATH_NOT_FOUND 对应的 HRESULT_FROM_WIN32。
 func notFound(err error) bool {
 	code := hresult(err)
 	return code == 0x80070002 || code == 0x80070003

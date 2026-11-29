@@ -63,7 +63,7 @@ func TestSplitPath(t *testing.T) {
 	}
 }
 
-// files fakes the file system for identityFor.
+// files 为 identityFor 构造内存模拟文件系统。
 func files(m map[string]string) func(string) ([]byte, error) {
 	return func(p string) ([]byte, error) {
 		if v, ok := m[p]; ok {

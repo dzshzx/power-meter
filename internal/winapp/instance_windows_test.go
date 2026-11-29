@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// TestMain lets a test run this binary as a second process: an instance of
-// the installation named by the arguments (see probeInstance).
+// TestMain 允许测试将自身二进制作为第二个子进程启动，用于验证跨进程的单实例锁与
+// 窗口恢复行为（见 probeInstance）。
 func TestMain(m *testing.M) {
 	if len(os.Args) == 4 && os.Args[1] == "--instance-probe" {
 		os.Exit(probeInstance(os.Args[2], os.Args[3]))
@@ -21,11 +21,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// probeInstance takes the lock of identity. The first instance writes
-// first.txt in dir, waits up to a minute for a restore request and exits 0
-// when one came (4 otherwise). A later instance asks the first one for its
-// window, writes second.txt and exits 3 when the request was taken (5
-// otherwise). Both record whether they run elevated.
+// probeInstance 尝试获取 identity 的单实例锁。首个实例在 dir 中写入 first.txt，
+// 最多等待 1 分钟接收恢复请求，收到则退出码为 0（否则为 4）；后续实例向首个实例
+// 发送恢复请求并写入 second.txt，请求被接收则退出码为 3（否则为 5）。两者均会记录
+// 自身是否以管理员权限运行。
 func probeInstance(identity, dir string) int {
 	inst, ok, err := Acquire(identity, false)
 	if err != nil {
@@ -116,8 +115,7 @@ func TestInstanceLock(t *testing.T) {
 	}
 }
 
-// The elevated copy started by the elevation request waits for the process
-// that started it to let go.
+// TestHandoffWaitsForTheLock 验证提权启动的新副本会等待发起提权的原进程释放单实例锁。
 func TestHandoffWaitsForTheLock(t *testing.T) {
 	identity := uniqueIdentity(t)
 	parent, ok, err := Acquire(identity, false)

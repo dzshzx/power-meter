@@ -7,7 +7,7 @@ import (
 
 var procGetDpiForSystem = windows.NewLazySystemDLL("user32.dll").NewProc("GetDpiForSystem")
 
-// systemCulture is the user's display language, as "zh-CN".
+// systemCulture 返回用户的系统显示语言标签（如 "zh-CN"）。
 func systemCulture() string {
 	languages, err := windows.GetUserPreferredUILanguages(windows.MUI_LANGUAGE_NAME)
 	if err != nil || len(languages) == 0 {
@@ -16,7 +16,7 @@ func systemCulture() string {
 	return languages[0]
 }
 
-// systemDPI is the primary display's DPI.
+// systemDPI 返回主显示器的 DPI。
 func systemDPI() int {
 	if procGetDpiForSystem.Find() != nil {
 		return 96
@@ -28,7 +28,7 @@ func systemDPI() int {
 	return int(dpi)
 }
 
-// darkAppearance reports whether apps use the dark theme.
+// darkAppearance 返回系统应用是否使用深色主题。
 func darkAppearance() bool {
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Themes\Personalize`, registry.QUERY_VALUE)
 	if err != nil {

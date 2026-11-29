@@ -1,9 +1,7 @@
 package power
 
-// SupplyState is the battery driver's answer to "where is power coming from
-// right now", resolved from the power-online, charging and discharging flags
-// into exactly one of eight states (GLOSSARY.md). The state, not the raw
-// flags, decides which formula applies and which caption shows.
+// SupplyState 是电池驱动对当前电力来源的判定，由外接电源在线、充电和放电标志唯一归类为八种供电状态之一（见 GLOSSARY.md）。
+// 计算公式与展示文案均由供电状态决定，而不直接依据原始标志位。
 type SupplyState int
 
 const (
@@ -22,7 +20,7 @@ var supplyNames = [...]string{
 	"ExternalPowerDirectionUnknown", "BatteryDischarging", "BatteryDirectionUnknown", "Inconsistent",
 }
 
-// String is the state's name as reports print it.
+// String 返回诊断报告中使用的供电状态名称。
 func (s SupplyState) String() string {
 	if s >= 0 && int(s) < len(supplyNames) {
 		return supplyNames[s]
@@ -30,8 +28,7 @@ func (s SupplyState) String() string {
 	return supplyNames[0]
 }
 
-// Accent is the colour family of a supply state; colours only ever mean the
-// supply state.
+// Accent 表示供电状态对应的主色调分类；界面颜色仅用于表达供电状态。
 type Accent int
 
 const (
@@ -41,8 +38,7 @@ const (
 	AccentDischarging
 )
 
-// SupplyProfile is the complete meaning of one supply state. Consumers read
-// it instead of interpreting combinations of WMI flags themselves.
+// SupplyProfile 汇总单个供电状态的完整含义，供上游直接读取，避免自行解析 WMI 标志组合。
 type SupplyProfile struct {
 	StatusAvailable bool
 	PowerOnline     bool
@@ -64,8 +60,7 @@ var profiles = map[SupplyState]SupplyProfile{
 	SupplyInconsistent:            {false, false, false, false, "BATTERY STATE INVALID", "Battery state invalid", AccentError},
 }
 
-// SupplyFromFlags resolves the driver's flags into one state. Contradictory
-// flags form the Inconsistent state; nothing is guessed.
+// SupplyFromFlags 将驱动标志位归类为供电状态；标志位自相矛盾时归为 SupplyInconsistent，不做猜测。
 func SupplyFromFlags(powerOnline, charging, discharging bool) SupplyState {
 	switch {
 	case charging && discharging, charging && !powerOnline:
@@ -83,7 +78,7 @@ func SupplyFromFlags(powerOnline, charging, discharging bool) SupplyState {
 	}
 }
 
-// Profile describes the state; an unknown value describes Unavailable.
+// Profile 返回供电状态对应的属性描述；未知枚举值回退为 SupplyUnavailable。
 func (s SupplyState) Profile() SupplyProfile {
 	if p, ok := profiles[s]; ok {
 		return p
@@ -91,25 +86,25 @@ func (s SupplyState) Profile() SupplyProfile {
 	return profiles[SupplyUnavailable]
 }
 
-// BatteryReading is the combined state of the machine's active batteries.
+// BatteryReading 表示本机所有在用电池聚合后的状态与电气读数。
 type BatteryReading struct {
 	SupplyState             SupplyState
 	StatusUnavailableReason string
 	ActiveBatteryCount      int
 	RateAvailable           bool
 	RateUnavailableReason   string
-	// PowerWatts is the signed net battery terminal power: positive charges.
+	// PowerWatts 为带符号的电池端净功率（正值表示充电，负值表示放电）。
 	PowerWatts       float64
 	VoltageAvailable bool
 	CurrentAvailable bool
 	VoltageVolts     float64
 	CurrentAmps      float64
-	// Percentage is the charge level, or -1 when unknown.
+	// Percentage 为系统电量百分比，未知时为 -1。
 	Percentage  int
 	RawReadings []string
 }
 
-// NewBatteryReading is a reading that knows nothing yet.
+// NewBatteryReading 构造一个初始未知的电池读数。
 func NewBatteryReading() *BatteryReading {
 	return &BatteryReading{SupplyState: SupplyUnavailable, Percentage: -1}
 }

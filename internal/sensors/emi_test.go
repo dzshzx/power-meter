@@ -20,7 +20,7 @@ func utf16le(s string) []byte {
 	return b
 }
 
-// metadataV1 is EMI_METADATA_V1 naming one channel.
+// metadataV1 构造仅含单个通道名的 EMI_METADATA_V1 测试数据。
 func metadataV1(name string) []byte {
 	encoded := utf16le(name)
 	m := make([]byte, 72+len(encoded))
@@ -29,7 +29,7 @@ func metadataV1(name string) []byte {
 	return m
 }
 
-// metadataV2 is EMI_METADATA_V2 listing the channels.
+// metadataV2 构造包含多个通道名的 EMI_METADATA_V2 测试数据。
 func metadataV2(names ...string) []byte {
 	m := make([]byte, 68)
 	binary.LittleEndian.PutUint16(m[66:], uint16(len(names)))
@@ -125,7 +125,7 @@ func TestPackageChannel(t *testing.T) {
 	}
 }
 
-// fakeEMI serves channel lists and measurements from tables.
+// fakeEMI 基于预设表数据模拟 EMI 设备通道列表与能量读数。
 type fakeEMI struct {
 	devices  []string
 	enumErr  error
@@ -176,8 +176,8 @@ func TestEMIDiscovery(t *testing.T) {
 }
 
 func TestEMIRead(t *testing.T) {
-	const second = 10_000_000  // 100 ns units
-	const centiWattHour = 1e10 // picowatt-hours, 36 J
+	const second = 10_000_000  // 单位为 100 纳秒
+	const centiWattHour = 1e10 // 单位为皮瓦时，对应 36 焦耳
 	fake := &fakeEMI{devices: []string{"rapl"}, names: map[string][]string{"rapl": {"RAPL_Package0_DRAM", "RAPL_Package0_PKG"}},
 		readings: [][2]uint64{{0, 100}, {centiWattHour, 100 + second}, {0, 100 + 2*second}, {centiWattHour / 2, 100 + 4*second}}}
 	s := newEMISensor(fake)
@@ -245,7 +245,7 @@ func TestRAPLTracker(t *testing.T) {
 	if p, _, ok := tracker.advance(30, 20, 9*time.Second, 1); ok || p.UnavailableReason != "采样间隔过长，正在重新建立基准" {
 		t.Errorf("long gap: %+v", p)
 	}
-	// 32-bit counters wrap.
+	// 32 位计数器回绕。
 	tracker = raplTracker{}
 	tracker.advance(0xFFFFFFF0, 0xFFFFFF00, 0, 0.5)
 	p, pkg, ok := tracker.advance(0x10, 0x100, 2*time.Second, 0.5)

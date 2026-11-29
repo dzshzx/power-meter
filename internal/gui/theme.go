@@ -1,9 +1,9 @@
-// Package gui draws the meter window, its settings popover and the tray icon
-// with mygo's native UI, after COUI 17 (ColorOS 17): one rounded panel with
-// rounded groups of rows on it, MiSans throughout, neutral greys, one blue
-// for data and actions, amber only to warn and red only for a sensor error.
-// It only shows what a meter.View says; display rules live in package meter.
-// Geometry is in DIPs, which mygo scales to the window's DPI.
+// Package gui 使用 mygo 原生界面库绘制功率计主窗口、设置浮层与托盘图标，
+// 风格参照 COUI 17（ColorOS 17）：带圆角的主面板内嵌多组圆角卡片，
+// 全局采用 MiSans 字体与中性灰阶，以蓝色区分数据与交互操作，仅在提示警告时
+// 使用琥珀色、传感器出错时使用红色。本包只负责按 meter.View 的指示绘制，
+// 显示规则均定义在 meter 包中；所有几何尺寸均以 DIP 为单位，由 mygo 按窗口
+// DPI 自动缩放。
 package gui
 
 import (
@@ -13,29 +13,28 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// palette holds the colours of one appearance. The window follows the
-// system's light or dark appearance.
+// palette 保存单套外观主题的配色方案；窗口会跟随系统浅色或深色模式切换。
 type palette struct {
 	dark      bool
-	page      ui.Color // the panel, under the groups
-	group     ui.Color // a rounded group of rows
-	popup     ui.Color // popovers above the panel
-	border    ui.Color // the panel's outline
-	ink       ui.Color // primary text
-	inkSoft   ui.Color // an estimated headline: a step lighter than ink
-	ink2      ui.Color // captions, units, secondary values
-	ink3      ui.Color // placeholders and axis labels
-	faint     ui.Color // the chart's scale lines
+	page      ui.Color // 底层主面板背景色，位于分组卡片下方
+	group     ui.Color // 圆角分组卡片背景色
+	popup     ui.Color // 面板上方的弹出浮层背景色
+	border    ui.Color // 面板外框描边色
+	ink       ui.Color // 主文本色
+	inkSoft   ui.Color // 估算主读数文本色：比主文本色浅一档
+	ink2      ui.Color // 说明文字、单位与辅助数值色
+	ink3      ui.Color // 占位符与坐标轴标签色
+	faint     ui.Color // 趋势图水平刻度线颜色
 	divider   ui.Color
 	hover     ui.Color
 	press     ui.Color
-	accent    ui.Color // the trend, links, the switch: data and actions
-	warn      ui.Color // the notice's sign
-	danger    ui.Color // a sensor error
-	track     ui.Color // the segmented control's track
-	indicator ui.Color // its selected segment
+	accent    ui.Color // 趋势线、链接与开关强调色（用于数据与交互）
+	warn      ui.Color // 提示卡片警告图标色
+	danger    ui.Color // 传感器异常警示色
+	track     ui.Color // 分段控件轨道底色
+	indicator ui.Color // 分段控件当前选中项底色
 	switchOff ui.Color
-	button    ui.Color // a secondary button's fill
+	button    ui.Color // 次级按钮填充色
 	shadow    ui.Color
 }
 
@@ -97,8 +96,7 @@ func paletteFor(dark bool) *palette {
 	return &lightPalette
 }
 
-// The tray tile keeps solid colours dark enough for white figures at 16 px
-// on either taskbar: there the state shows at a glance.
+// 托盘磁贴采用深色实底，确保在深浅两种任务栏下 16 px 白色数字均清晰可读，一眼可辨供电状态。
 var (
 	trayCharging    = argb(0xFF059669)
 	trayDischarging = argb(0xFFD97706)
@@ -108,8 +106,8 @@ var (
 	white           = argb(0xFFFFFFFF)
 )
 
-// Fonts: MiSans in three faces, Microsoft YaHei UI where MiSans could not
-// be registered, and tabular figures for numbers that change every second.
+// 字体配置：三种字重的 MiSans（未注册时回退到微软雅黑 UI），
+// 对每秒刷新的数值启用等宽数字特性（tnum）。
 const (
 	textFont   = fonts.Regular + ", Microsoft YaHei UI, Segoe UI"
 	mediumFont = fonts.Medium + ", Microsoft YaHei UI, Segoe UI"
@@ -117,24 +115,21 @@ const (
 	tabular    = "tnum"
 )
 
-// Metrics. The window is the panel and, around it, the room its shadow
-// takes. Every corner is continuous (see squircle), and nested corners are
-// concentric: a group inset from the panel's edge takes the panel's radius
-// less the inset.
+// 布局度量。窗口由主面板及其周围预留的阴影空间组成。所有圆角均采用连续圆角（见 squircle），
+// 嵌套圆角保持同心：内嵌卡片的圆角半径等于面板圆角减去内边距。
 const (
 	panelWidth   = 360
 	panelRadius  = 32
 	shadowSide   = 16
 	shadowTop    = 10
 	shadowBottom = 24
-	inset        = 12 // the panel's edge to a group, and between groups
+	inset        = 12 // 面板边缘到卡片的边距，以及卡片之间的间距
 	groupRadius  = panelRadius - inset
 	groupPadding = 18
 	titleBar     = 48
-	footerHeight = titleBar // the footer mirrors the title bar
-	// titleDrop moves the title below the centre of its bar: centred by its
-	// box, the Chinese title in Semibold looks higher than the thin icon
-	// buttons beside it.
+	footerHeight = titleBar // 页脚高度与标题栏对称
+	// titleDrop 将标题微调下移：Semibold 字重的中文标题若按行框垂直居中，
+	// 视觉上会比旁边的细线条图标按钮偏高。
 	titleDrop   = 1.5
 	rowHeight   = 46
 	chartHeight = 96
@@ -147,9 +142,8 @@ const (
 	axisSize    = 11
 )
 
-// tone is a reading's colour: ink, a step lighter for an estimated
-// headline, quieter for supporting text, faint without a value, and red for
-// a sensor error.
+// tone 根据读数语义与高亮状态返回文字颜色：常规主色、估算主读数的浅一档主色、
+// 辅助信息的次级灰、无数据时的浅灰，以及传感器错误时的红色。
 func (p *palette) tone(t meter.Tone, a power.Accent) ui.Color {
 	switch t {
 	case meter.ToneMuted:
@@ -166,7 +160,7 @@ func (p *palette) tone(t meter.Tone, a power.Accent) ui.Color {
 	return p.ink
 }
 
-// trayTile is the tray icon's tile colour.
+// trayTile 返回供电状态对应的托盘磁贴底色。
 func trayTile(a power.Accent) ui.Color {
 	switch a {
 	case power.AccentCharging:

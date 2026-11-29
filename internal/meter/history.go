@@ -1,6 +1,5 @@
-// Package meter turns snapshots into what the window and tray show: the
-// statistics, the thirty-minute trend and the localized view. Every display
-// rule lives here, so it can be checked without a window.
+// Package meter 将功率快照转换为窗口和托盘所需的数据，包括统计值、30 分钟走势及本地化视图。
+// 所有展示规则均集中在此包内，便于在不创建窗口的情况下进行校验。
 package meter
 
 import (
@@ -11,7 +10,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// Mode is the boundary the headline, tray and statistics show.
+// Mode 表示主读数、托盘和统计栏当前展示的功率边界。
 type Mode int
 
 const (
@@ -19,7 +18,7 @@ const (
 	Battery
 )
 
-// String is the stored name of the mode.
+// String 返回用于持久化存储的模式名称。
 func (m Mode) String() string {
 	if m == Battery {
 		return "Battery"
@@ -27,8 +26,7 @@ func (m Mode) String() string {
 	return "WholeSystem"
 }
 
-// ParseMode reads a stored mode; anything but "Battery" is the default
-// whole-system mode.
+// ParseMode 解析存储的模式名称；除 "Battery" 外均视为默认的整机模式。
 func ParseMode(stored string) Mode {
 	if stored == "Battery" {
 		return Battery
@@ -36,9 +34,8 @@ func ParseMode(stored string) Mode {
 	return WholeSystem
 }
 
-// Statistics windows, in seconds. The captions' translation keys spell out
-// 10 and 5 minutes ("10 分钟均值", "/10分", "/5分"), so changing a window
-// also means new keys.
+// 统计时间窗口（单位：秒）。标题文案键名直接写明了 10 分钟和 5 分钟（"10 分钟均值"、"/10分"、"/5分"），
+// 修改窗口时长时须同步更新对应文案键名。
 const (
 	MaximumGap    = 5.0
 	AverageWindow = 600.0
@@ -52,22 +49,21 @@ type timedPower struct {
 	ok      bool
 }
 
-// History is the selected boundary's recent readings for the 10-minute
-// time-weighted mean and the 5-minute peak. A mode or supply-state change,
-// time going backwards or a gap over MaximumGap starts it again.
+// History 保存所选功率边界的近期读数，用于计算 10 分钟时间加权均值与 5 分钟峰值。
+// 切换模式、供电状态变化、时钟回退或间隔超过 MaximumGap 时会重新开始记录。
 type History struct {
 	points []timedPower
 	mode   Mode
 	supply power.SupplyState
 }
 
-// Clear drops every reading.
+// Clear 清空所有已记录的读数。
 func (h *History) Clear() { h.points = h.points[:0] }
 
-// Len is the number of readings held.
+// Len 返回当前保存的读数条数。
 func (h *History) Len() int { return len(h.points) }
 
-// Add records one reading taken at seconds on the capture clock.
+// Add 按采集时钟 seconds 记录一次读数。
 func (h *History) Add(seconds float64, mode Mode, supply power.SupplyState, sample *power.Sample) {
 	if n := len(h.points); n > 0 {
 		last := h.points[n-1].seconds
@@ -78,7 +74,7 @@ func (h *History) Add(seconds float64, mode Mode, supply power.SupplyState, samp
 	h.mode, h.supply = mode, supply
 	watts, ok := sample.Value()
 	h.points = append(h.points, timedPower{seconds: seconds, watts: watts, ok: ok})
-	// Retain one predecessor for clipping the first weighted interval.
+	// 保留前一个读数，用于截断计算首个加权时间区间。
 	drop := 0
 	for len(h.points)-drop > 1 && h.points[drop+1].seconds <= seconds-retention {
 		drop++
@@ -86,7 +82,7 @@ func (h *History) Add(seconds float64, mode Mode, supply power.SupplyState, samp
 	h.points = h.points[drop:]
 }
 
-// Duration is how much of a window the readings cover.
+// Duration 返回当前读数在指定时间窗口内覆盖的时长。
 func (h *History) Duration(window float64) float64 {
 	n := len(h.points)
 	if n < 2 {
@@ -95,9 +91,8 @@ func (h *History) Duration(window float64) float64 {
 	return math.Min(window, h.points[n-1].seconds-h.points[0].seconds)
 }
 
-// Average is the 10-minute time-weighted mean and the seconds it covers. A
-// left-held reading counts until the next one; an interval touching a missing
-// reading is excluded rather than claiming a value through unknown time.
+// Average 返回 10 分钟时间加权均值及其覆盖的有效秒数。
+// 每次读数按左端保持至下一次读数；任一端缺失读数的时间段予以剔除，不跨越未知时段做插值或估算。
 func (h *History) Average() (mean float64, ok bool, coverage float64) {
 	n := len(h.points)
 	if n < 2 || !h.points[n-1].ok {
@@ -120,7 +115,7 @@ func (h *History) Average() (mean float64, ok bool, coverage float64) {
 	return energy / coverage, true, coverage
 }
 
-// Peak is the largest-magnitude reading of the last 5 minutes, with its sign.
+// Peak 返回最近 5 分钟内绝对值最大的读数，并保留原始正负号。
 func (h *History) Peak() (float64, bool) {
 	n := len(h.points)
 	if n == 0 || !h.points[n-1].ok {
@@ -136,12 +131,10 @@ func (h *History) Peak() (float64, bool) {
 	return peak, found
 }
 
-// Minus is the typographic minus that display numbers use. CLI reports, logs
-// and stored values keep ASCII.
+// Minus 是界面展示数值使用的排版减号；CLI 报告、日志与存储值保持使用 ASCII 减号。
 const Minus = "−"
 
-// Number formats a display number with decimals digits and the
-// typographic minus.
+// Number 将界面展示数值格式化为 decimals 位小数，并使用排版减号。
 func Number(v float64, decimals int) string {
 	text := num.Fixed(v, decimals)
 	if rest, ok := strings.CutPrefix(text, "-"); ok {

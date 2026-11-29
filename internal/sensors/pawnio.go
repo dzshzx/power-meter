@@ -11,9 +11,8 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// Intel RAPL registers read through the PawnIO IntelMSR module. Energy
-// status counters are 32 bits wide; MSR_RAPL_POWER_UNIT bits 12:8 hold the
-// energy unit as a power of one half.
+// 通过 PawnIO IntelMSR 模块读取的 Intel RAPL 寄存器。
+// 能量计数器位宽为 32 位；MSR_RAPL_POWER_UNIT 的第 12:8 位存储以 0.5 为底的能量单位指数。
 const (
 	msrRaplPowerUnit        = 0x606
 	msrPkgEnergyStatus      = 0x611
@@ -23,13 +22,13 @@ const (
 	raplEnergyUnitFieldMask = 0x1F
 )
 
-// hresultAccessDenied is E_ACCESSDENIED, 0x80070005.
+// hresultAccessDenied 对应 E_ACCESSDENIED（0x80070005）。
 const hresultAccessDenied = -2147024891
 
-// platformSource names the platform figure's origin.
+// platformSource 标识平台功率读数的数据来源。
 const platformSource = "PawnIO MSR 0x64D"
 
-// PawnIO reasons: Chinese source strings, translated where shown.
+// PawnIO 不可用原因：以中文为源文案，展示时按界面语言翻译。
 const (
 	reasonNoPawnIO         = "未安装 PawnIO 驱动"
 	reasonNoPawnIOLib      = "PawnIO 安装目录缺少 PawnIOLib.dll"
@@ -45,31 +44,25 @@ const (
 	reasonPsysNotEnabled   = "本机未启用 Psys 平台计数器"
 )
 
-// msrReader reads one model-specific register through an open PawnIO
-// handle with the IntelMSR module loaded.
+// msrReader 通过已加载 IntelMSR 模块的 PawnIO 句柄读取单个 MSR 寄存器。
 type msrReader interface {
 	readMSR(msr uint32) (uint64, error)
 	close()
 }
 
-// pawnIOSensor reads Intel RAPL energy counters through the PawnIO driver.
+// pawnIOSensor 通过 PawnIO 驱动读取 Intel RAPL 能量计数器。
 //
-// It is the only route to MSR_PLATFORM_ENERGY_STATUS (Psys), which makes an
-// input-power estimate possible. The driver is a separate, user-installed,
-// officially signed package; this program never installs it and reports the
-// platform boundary unavailable without it.
+// 这是读取 MSR_PLATFORM_ENERGY_STATUS（Psys）以推算估算整机输入功率的唯一途径。
+// 该驱动为独立的官方签名安装包，需由用户自行安装；本程序绝不静默安装，未安装时将平台功率标注为不可用。
 //
-// Licensing: PawnIO is GPL-2.0 with an exception for independent modules
-// that talk to it solely through its device IO control interface, which is
-// what PawnIOLib does. PawnIOLib and the IntelMSR module are
-// LGPL-2.1-or-later and used unmodified; PawnIOLib is loaded from the
-// driver's installation, and IntelMSR.bin beside the executable replaces
-// the embedded module.
+// 许可说明：PawnIO 采用 GPL-2.0 并附带独立模块例外条款，允许仅通过设备 IO 控制接口通信（即 PawnIOLib 的调用方式）。
+// PawnIOLib 与 IntelMSR 模块均按 LGPL-2.1-or-later 原样使用：PawnIOLib 从驱动安装目录加载，
+// 可执行文件旁的 IntelMSR.bin 会替换内嵌模块。
 type pawnIOSensor struct {
 	reason     string
 	msr        msrReader
 	unitJoules float64
-	// now and start time the RAPL window on the monotonic clock.
+	// now 与 start 基于单调时钟测量 RAPL 采样窗口。
 	now     func() time.Time
 	start   time.Time
 	tracker raplTracker
@@ -77,10 +70,9 @@ type pawnIOSensor struct {
 
 func (s *pawnIOSensor) available() bool { return s.reason == "" }
 
-// read samples the platform and package counters over one shared window.
-// The package figure lets the caller cross-check the energy unit against
-// EMI's independent package figure. RAPL registers carry no timestamp, so
-// the window is measured here. ok is false whenever platform has no value.
+// read 在同一采样窗口内读取平台功率与 CPU 包功率计数器。
+// 返回的 CPU 包功率用于与独立的 EMI 读数交叉校验能量单位。
+// RAPL 寄存器本身不带时间戳，因此由本方法测量窗口时长；当平台功率不可用时 ok 为 false。
 func (s *pawnIOSensor) read() (platform *power.Sample, packageWatts float64, ok bool) {
 	if !s.available() || s.msr == nil {
 		return power.Unsupported(power.Platform, s.reason), 0, false
@@ -103,16 +95,14 @@ func (s *pawnIOSensor) close() {
 	}
 }
 
-// energyUnitJoules decodes MSR_RAPL_POWER_UNIT's energy status unit.
+// energyUnitJoules 解析 MSR_RAPL_POWER_UNIT 中的能量状态单位（单位：焦耳）。
 func energyUnitJoules(raw uint64) float64 {
 	return math.Pow(0.5, float64((raw>>raplEnergyUnitShift)&raplEnergyUnitFieldMask))
 }
 
-// describeOpenFailure explains a failed pawnio_open. PawnIO's device admits
-// only SYSTEM and administrators (D:P(A;;GA;;;SY)(A;;GA;;;BA)), so access
-// denied without elevation means "run as administrator", not a fault. The
-// elevation state is consulted only after the failure, so a machine whose
-// administrator widened that descriptor works without a special case.
+// describeOpenFailure 解释 pawnio_open 失败原因。PawnIO 设备默认仅允许 SYSTEM 与 Administrators 访问
+// （D:P(A;;GA;;;SY)(A;;GA;;;BA)），因此未提权时返回拒绝访问说明需要以管理员身份运行，而非驱动故障。
+// 仅在打开失败后才检查提权状态，以便管理员放宽设备权限后无需特殊分支即可使用。
 func describeOpenFailure(hr int32, elevated bool) string {
 	if hr == hresultAccessDenied && !elevated {
 		return power.ReasonElevationRequired
@@ -120,17 +110,13 @@ func describeOpenFailure(hr int32, elevated bool) string {
 	return reasonPawnIOOpenFailed + hresult(hr)
 }
 
-// hresult formats an HRESULT as reports show it: 0x and eight upper-case
-// hex digits.
+// hresult 将 HRESULT 格式化为诊断报告统一的 0x 加 8 位大写十六进制形式。
 func hresult(hr int32) string {
 	return fmt.Sprintf("0x%08X", uint32(hr))
 }
 
-// loadModule returns IntelMSR.bin from dir when a file of that name is
-// there, else the embedded copy (nil when there is none). The file beside
-// the executable wins so a user can swap in their own build of this
-// LGPL-licensed module, as its licence requires, or test a newer upstream
-// one without a rebuild.
+// loadModule 优先从 dir 读取同名文件 IntelMSR.bin，不存在时回退为内嵌副本（均无时返回 nil）。
+// 优先加载程序旁的文件既满足 LGPL 模块可替换要求，也方便用户无需重新编译即可测试新版模块。
 func loadModule(dir, name string, embedded []byte) ([]byte, error) {
 	beside := filepath.Join(dir, name)
 	if info, err := os.Stat(beside); err == nil && info.Mode().IsRegular() {
@@ -142,18 +128,15 @@ func loadModule(dir, name string, embedded []byte) ([]byte, error) {
 	return embedded, nil
 }
 
-// raplTracker turns successive RAPL counter readings into power. The
-// counters are 32 bits wide and wrap; the window comes from the caller's
-// monotonic clock.
+// raplTracker 根据前后两次 RAPL 计数器读数计算功率。计数器位宽为 32 位并会回绕，采样窗口由调用方的单调时钟确定。
 type raplTracker struct {
 	elapsed   time.Duration
 	pkg, psys uint64
 	ok        bool
 }
 
-// advance takes the counters read at elapsed (time since the sensor
-// started). The new readings always become the baseline, so after a
-// resume-sized gap the very next normal sample has a figure again.
+// advance 接收在 elapsed（传感器启动以来的单调耗时）时刻读取的计数器值。
+// 每次都会将新读数保存为基准，从而在休眠恢复等长间隔后的下一次正常采样即可立即出数。
 func (t *raplTracker) advance(pkg, psys uint64, elapsed time.Duration, unitJoules float64) (*power.Sample, float64, bool) {
 	if !t.ok {
 		t.save(pkg, psys, elapsed)
@@ -173,8 +156,7 @@ func (t *raplTracker) advance(pkg, psys uint64, elapsed time.Duration, unitJoule
 	}
 	packageWatts := float64(pkgDelta) * unitJoules / seconds
 	if psysDelta == 0 {
-		// A counter that never advances means the board does not route the
-		// platform signal: a negative capability result, not zero watts.
+		// 计数器完全不递增说明主板未接入 Psys 平台信号，属于硬件未启用该能力，而非平台功率为零瓦。
 		return power.Unsupported(power.Platform, reasonPsysNotEnabled), 0, false
 	}
 	platformWatts := float64(psysDelta) * unitJoules / seconds

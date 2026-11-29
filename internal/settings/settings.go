@@ -1,6 +1,5 @@
-// Package settings keeps the user's display mode and language under
-// HKCU\Software\PowerMeter. Reads never fail: a missing or unreadable value
-// gives the default, as a fresh install has.
+// Package settings 将用户的显示模式与界面语言保存在 HKCU\Software\PowerMeter 下。
+// 读取操作从不报错：键值缺失或不可读时返回默认值，与全新安装一致。
 package settings
 
 import (
@@ -8,27 +7,26 @@ import (
 	"github.com/dzshzx/power-meter/internal/meter"
 )
 
-// Path is the settings key under HKEY_CURRENT_USER.
+// Path 是 HKEY_CURRENT_USER 下的设置注册表项路径。
 const Path = `Software\PowerMeter`
 
-// Value names.
+// 注册表值名称。
 const (
 	displayMode = "DisplayMode"
 	language    = "Language"
 )
 
-// Mode is the saved display mode, whole-system power by default.
+// Mode 返回已保存的显示模式，默认为整机模式。
 func Mode() meter.Mode {
 	return meter.ParseMode(read(displayMode))
 }
 
-// SaveMode remembers the display mode.
+// SaveMode 保存显示模式。
 func SaveMode(m meter.Mode) error {
 	return write(displayMode, m.String())
 }
 
-// Language is the saved language preference: i18n.System, Chinese or
-// English.
+// Language 返回已保存的语言偏好：i18n.System、Chinese 或 English。
 func Language() string {
 	switch v := read(language); v {
 	case i18n.Chinese, i18n.English:
@@ -37,7 +35,7 @@ func Language() string {
 	return i18n.System
 }
 
-// SaveLanguage remembers the language preference.
+// SaveLanguage 保存语言偏好。
 func SaveLanguage(lang string) error {
 	return write(language, lang)
 }

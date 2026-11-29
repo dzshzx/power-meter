@@ -1,5 +1,4 @@
-// Package power holds the power figures, their boundaries and supply states,
-// and the one place a tick's snapshot is composed. Terms follow GLOSSARY.md.
+// Package power 定义功率数值、电气边界、供电状态及每次采样的快照合成逻辑。术语遵循 GLOSSARY.md。
 package power
 
 import (
@@ -7,9 +6,7 @@ import (
 	"time"
 )
 
-// Boundary is the electrical boundary a figure is measured across. Every
-// value shown carries its boundary, because sensors on different boundaries
-// are not interchangeable.
+// Boundary 表示功率数值对应的电气边界。不同传感器的测量边界不可互换，每个展示数值均须标明所属边界。
 type Boundary int
 
 const (
@@ -20,7 +17,7 @@ const (
 	EstimatedSystemInput
 )
 
-// Label is the boundary's Chinese caption, which is also its translation key.
+// Label 返回功率边界的中文名称，同时用作本地化翻译键名。
 func (b Boundary) Label() string {
 	switch b {
 	case BatteryTerminal:
@@ -38,8 +35,8 @@ func (b Boundary) Label() string {
 	}
 }
 
-// Kind says whether a figure came off a hardware counter or was derived from
-// others. An estimate is never promoted to Measured.
+// Kind 标明数值的测量类别：直接来自硬件或固件读取（实测），还是由多个实测值推导得出（估算）。
+// 估算值绝不按实测值展示。
 type Kind int
 
 const (
@@ -47,10 +44,8 @@ const (
 	Estimated
 )
 
-// Sample is one power figure plus the provenance needed to label it
-// honestly. An unavailable sample carries the reason instead of a value;
-// callers never substitute a neighbouring boundary's number. A nil *Sample
-// means no figure was produced at all.
+// Sample 表示单个功率数值及其来源信息。不可用时仅携带原因而不提供数值，
+// 调用方绝不用相邻边界的数值顶替；nil 表示未产生任何采样结果。
 type Sample struct {
 	Available         bool
 	UnavailableReason string
@@ -61,8 +56,7 @@ type Sample struct {
 	Window            time.Duration
 }
 
-// FromValue is an available figure, or an unavailable one when watts is not
-// finite.
+// FromValue 构造一个可用的功率采样；若 watts 不是有限数值，则返回不可用采样。
 func FromValue(boundary Boundary, kind Kind, watts float64, source string, window time.Duration) *Sample {
 	if math.IsNaN(watts) || math.IsInf(watts, 0) {
 		return Unsupported(boundary, "采样数值无效")
@@ -70,7 +64,7 @@ func FromValue(boundary Boundary, kind Kind, watts float64, source string, windo
 	return &Sample{Available: true, Boundary: boundary, Kind: kind, Watts: watts, Source: source, Window: window}
 }
 
-// Unsupported is a figure that has no value, with the reason.
+// Unsupported 构造一个无有效数值但附带不可用原因的采样。
 func Unsupported(boundary Boundary, reason string) *Sample {
 	kind := Measured
 	if boundary == EstimatedSystemInput {
@@ -79,7 +73,7 @@ func Unsupported(boundary Boundary, reason string) *Sample {
 	return &Sample{Boundary: boundary, Kind: kind, UnavailableReason: reason}
 }
 
-// Value is the reading in watts, and false when there is none to record.
+// Value 返回以瓦为单位的读数；无有效数值时返回 false。
 func (s *Sample) Value() (float64, bool) {
 	if s == nil || !s.Available {
 		return 0, false
@@ -87,18 +81,16 @@ func (s *Sample) Value() (float64, bool) {
 	return s.Watts, true
 }
 
-// IsAvailable reports whether s holds a value.
+// IsAvailable 返回 s 是否包含有效数值。
 func (s *Sample) IsAvailable() bool {
 	return s != nil && s.Available
 }
 
-// ExceedsPeak is the peak rule shared by the 5-minute statistic and the
-// trend: the largest magnitude wins and keeps its sign, so a discharge peak is
-// the most negative reading; an equal magnitude keeps the earlier one.
+// ExceedsPeak 定义 5 分钟统计与 30 分钟走势共用的峰值比较规则：
+// 取绝对值最大者并保留正负号（因此放电峰值是最负的读数）；绝对值相等时保留较早的读数。
 func ExceedsPeak(candidate, peak float64) bool {
 	return math.Abs(candidate) > math.Abs(peak)
 }
 
-// ReasonElevationRequired is the platform reason that restarting as
-// administrator fixes.
+// ReasonElevationRequired 表示以管理员身份重启即可读取平台功率的不可用原因。
 const ReasonElevationRequired = "需要以管理员身份运行才能读取平台功率"

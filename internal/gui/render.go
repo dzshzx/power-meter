@@ -11,8 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Render draws the window for m at scale without opening it, in the light
-// or dark appearance, for --screenshot.
+// Render 在不打开实际窗口的情况下按指定缩放与深浅外观渲染 m，供 --screenshot 使用。
 func Render(m *Model, scale float32, dark bool) []byte {
 	h := Height(m)
 	tt := ui.NewTesterWith(func(c *ui.Context) { Build(c, m) }, Width, h, ui.TesterOptions{Dark: dark})
@@ -21,8 +20,7 @@ func Render(m *Model, scale float32, dark bool) []byte {
 	return encode(tt.Image())
 }
 
-// SelfTest checks that the shipped binary draws the window and the tray
-// icon.
+// SelfTest 检查发布的可执行文件能否正常绘制窗口与托盘图标。
 func SelfTest() []selftest.Case {
 	return []selftest.Case{
 		{Name: "window renders in both languages", Pass: func() bool {

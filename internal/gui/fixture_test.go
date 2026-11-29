@@ -8,8 +8,8 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 )
 
-// Deterministic fixture readings, fed through power.Compose and the
-// session as live readings are, so a thirty-minute trend costs one view.
+// 确定性的模拟读数，按真实采集流程经 power.Compose 与 session 处理，
+// 以便单次视图渲染即可覆盖 30 分钟趋势等各种场景。
 
 var scenarios = []string{"idle", "charging", "discharging", "supplemented", "unavailable", "starting", "warming", "early"}
 
@@ -24,14 +24,12 @@ func noise(tick, salt int) float64 {
 	return float64((x^(x>>16))&0xffff)/65535.0 - 0.5
 }
 
-// chargingScenario: the full, warm-up and partial trends record a charging
-// laptop.
+// chargingScenario 判断是否为充电场景（完整趋势、预热期及早期数据均模拟笔记本充电）。
 func chargingScenario(scenario string) bool {
 	return scenario == "charging" || scenario == "early" || scenario == "warming"
 }
 
-// platformWatts: a slow drift with a busy spell peaking near tick 1200 in
-// the full charging trend.
+// platformWatts 生成平台功率模拟值：缓慢波动，并在完整充电趋势的第 1200 秒附近出现高负载峰值。
 func platformWatts(scenario string, tick, last int) float64 {
 	if tick == last {
 		return 19.39
@@ -81,8 +79,7 @@ func fixtureState(scenario string) power.SupplyState {
 	return power.ExternalPowerIdle
 }
 
-// fixture feeds a scenario into a fresh session and returns its last view
-// with the mode it shows.
+// fixture 将指定场景喂入新 session，并返回最终视图及其显示口径。
 func fixture(scenario string) (*meter.View, meter.Mode) {
 	mode := meter.WholeSystem
 	if scenario == "discharging" {
@@ -101,8 +98,7 @@ func fixture(scenario string) (*meter.View, meter.Mode) {
 		b := power.NewBatteryReading()
 		b.SupplyState = fixtureState(scenario)
 		b.PowerWatts = watts
-		// The discharge trend has an N/A spell where the firmware rate is
-		// missing.
+		// 放电趋势中人为留出一段固件未上报充放电速率的空缺期（显示 N/A）。
 		b.RateAvailable = !(scenario == "discharging" && last >= 1800 && tick >= 300 && tick < 400)
 		b.VoltageAvailable, b.CurrentAvailable = true, true
 		b.VoltageVolts, b.CurrentAmps = 17.51, watts/17.51

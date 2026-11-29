@@ -6,13 +6,12 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// figure is a reading split for typesetting: the approximation sign and the
-// unit are set smaller and quieter than the number, on its baseline.
+// figure 将读数拆分为排版分段：估算符号与单位以较小字号和较淡颜色对齐数字基线。
 type figure struct {
 	prefix, number, unit string
 }
 
-// splitFigure splits "≈ 19.39 W", "−17.50 W", "98%", "N/A" and "--".
+// splitFigure 解析 "≈ 19.39 W"、"−17.50 W"、"98%"、"N/A" 与 "--" 等读数文本。
 func splitFigure(text string) figure {
 	f := figure{number: text}
 	if rest, ok := strings.CutPrefix(f.number, "≈ "); ok {
@@ -26,8 +25,8 @@ func splitFigure(text string) figure {
 	return f
 }
 
-// figureText sets a reading: the number at size in font and color, the sign
-// and the unit in the regular face at unitSize, quieter, on one baseline.
+// figureText 按同一基线排版读数：主体数字使用指定字号、字体与颜色，
+// 估算符号与单位使用常规体和小字号（unitSize），色彩更柔和。
 func figureText(c *ui.Context, p *palette, text string, size, unitSize float32, font string, color ui.Color) ui.Element {
 	f := splitFigure(text)
 	gap := max(unitSize*0.3, 3)
@@ -42,20 +41,18 @@ func figureText(c *ui.Context, p *palette, text string, size, unitSize float32, 
 	})
 }
 
-// label is a line of text in the regular face.
+// label 绘制一行常规字体的文本。
 func label(c *ui.Context, text string, size float32, color ui.Color) ui.Element {
 	return ui.Text(c, text).Font(textFont).FontSize(size).TextColor(color).SingleLine()
 }
 
-// group is a COUI card: a group of rows on the panel, its continuous
-// corners concentric with the panel's.
+// group 绘制 COUI 风格分组卡片：承载一组数据行，其连续圆角与外层面板保持同心。
 func group(c *ui.Context, p *palette) ui.Element {
 	return ui.Column(c).Draw(shape(p.group, groupRadius))
 }
 
-// iconButton is a round icon button: a press highlight and no border. on
-// keeps it highlighted, as a toggle that is on; close turns its hover red,
-// as Windows does for the close button.
+// iconButton 绘制无边框圆形图标按钮，仅在交互时显示背景高亮。
+// on 为 true 时保持激活底色（如置顶按钮开启状态）；close 为 true 时悬停显示红色（遵循 Windows 关闭按钮惯例）。
 func iconButton(c *ui.Context, p *palette, body string, name string, on, close bool) ui.Element {
 	const size = 30
 	b := ui.ButtonBase(c).Size(size, size).Radius(size / 2).Justify(ui.Center).AlignItems(ui.Center).
@@ -78,7 +75,7 @@ func iconButton(c *ui.Context, p *palette, body string, name string, on, close b
 	return b
 }
 
-// hairline is a divider one device pixel thick.
+// hairline 绘制一条 1 个设备像素高的分隔细线。
 func hairline(c *ui.Context, p *palette) ui.Element {
 	return ui.Column(c).Height(1).Draw(func(pt *ui.Painter, r ui.Rect) {
 		h := 1 / pt.Scale()

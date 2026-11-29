@@ -11,17 +11,12 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TestBatteryQueryKeepsHandles reads the battery as the tray does once a
-// second, beside a single-threaded apartment as the app's main thread
-// keeps. Each read used to make the multithreaded apartment and tear it
-// down again, leaving an event open every time. WMI opens some handles of
-// its own over the first reads, more on some machines than others, and
-// keeps them: they are counted out before the reads that are measured.
+// TestBatteryQueryKeepsHandles 模拟主线程持有单线程套间时托盘每秒读取电池的场景，验证不会每次建拆 MTA 而泄漏事件句柄。
+// WMI 在前几次查询时会自行打开并缓存少量句柄，因此先预热后再统计句柄增量。
 func TestBatteryQueryKeepsHandles(t *testing.T) {
 	release := holdSTA(t)
 	defer release()
-	// A machine without a battery, as CI's, may fail the query; the
-	// apartment is made and left all the same.
+	// 无电池的机器（如 CI 环境）查询可能失败，但套间初始化路径仍会执行。
 	if _, err := queryBatteryStatus(); err != nil {
 		t.Log("battery query:", err)
 	}
@@ -48,8 +43,7 @@ func handleCount(t *testing.T) int {
 	return int(n)
 }
 
-// holdSTA keeps a single-threaded apartment on a thread of its own until
-// release, as the app's main thread does.
+// holdSTA 在独立线程上持续持有单线程套间直至调用 release，模拟应用主线程环境。
 func holdSTA(t *testing.T) (release func()) {
 	ready, done := make(chan error), make(chan struct{})
 	go func() {

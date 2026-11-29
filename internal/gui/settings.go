@@ -10,8 +10,7 @@ const (
 	settingsWidth = 288
 )
 
-// languages are the language choices: the system's, then each language in
-// its own name.
+// languages 列出可选语言：跟随系统，以及各自母语名称的语言选项。
 var languages = []struct{ value, key string }{
 	{i18n.System, "跟随系统"},
 	{i18n.Chinese, "简体中文"},
@@ -27,8 +26,7 @@ func languageName(value string) string {
 	return i18n.Get("跟随系统")
 }
 
-// settings is the popover above the settings button: preference rows on a
-// popup surface, and the note the MiSans licence asks for.
+// settings 在设置按钮上方弹出浮层，包含各项偏好设置行与 MiSans 许可要求的声明。
 func settings(c *ui.Context, p *palette, m *Model, anchor ui.Element) {
 	ui.PopoverBase(c.Key("settings"), anchor, &m.SettingsOpen, func(panel ui.Element) {
 		panel.AttachTo(anchor, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 8, 0).Width(settingsWidth).
@@ -91,7 +89,7 @@ func autostartRow(c *ui.Context, p *palette, m *Model) {
 	}
 }
 
-// switchTrack is COUI's switch: a 44×24 track and an 18 DIP thumb.
+// switchTrack 绘制 COUI 风格的开关轨道（44×24 DIP）与滑块（18 DIP）。
 func switchTrack(c *ui.Context, p *palette, on, enabled bool) {
 	track := p.switchOff
 	if on {
