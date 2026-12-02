@@ -15,10 +15,9 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// TestTrayIconKeepsMemory 模拟每次新读数触发的托盘图标重绘。若每张图标都新建一个渲染器，
-// 它会在原生层重新注册应用字体且永不释放（MiSans 约占 23 MB/张），导致提权后每秒刷新
-// Psys 读数时内存以每秒 10～20 MB 的速度增长。测试中用 Arial 替代可能未嵌入的 MiSans
-// （每张约 1 MB），以验证内存不再持续增长。
+// TestTrayIconKeepsMemory 模拟读取 Psys 时连续触发的托盘图标重绘，验证进程私有提交内存
+// 不会随重绘次数持续增长。测试环境通常未嵌入 MiSans，这里注册系统自带的 Arial 以确保
+// 同步覆盖应用字体注册路径，防止未来改动或上游回归导致原生内存泄漏。
 func TestTrayIconKeepsMemory(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(os.Getenv("WINDIR"), "Fonts", "arial.ttf"))
 	if err != nil {
