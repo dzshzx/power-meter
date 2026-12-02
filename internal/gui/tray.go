@@ -28,14 +28,9 @@ func TrayIcon(glyph string, accent power.Accent) []byte {
 	return encode(p.tester.Image())
 }
 
-// trayPainter 复用进程级单个渲染器持续绘制每一帧托盘图标。每个渲染器都持有
-// 独立的文本系统，会在原生层注册应用字体且永不释放（加载 MiSans 约占 23 MB）；
-// 而托盘图标在读数变化时就会重绘，读取 Psys 时每秒都会刷新一次。
-//
-// 此处为规避上游 egoist/mygo#1902 的临时方案（ui.Render 已在 #1948 与 #2087 修复；
-// 每个 Tester 的内存泄漏追踪见 #1903）。后续升级 mygo 至包含 #1948 与 #2087 的版本时，
-// 需运行 internal/gui/tray_windows_test.go 验证，决定改回 ui.Render 或保留单 Tester
-// 并更新本注释。
+// trayPainter 复用进程级单个渲染器持续绘制每一帧托盘图标：读取 Psys 时托盘图标每秒
+// 都会刷新，复用单个渲染器可避免每次重绘反复创建和回收画布与文本系统（内存回归测试见
+// internal/gui/tray_windows_test.go，历史背景见 egoist/mygo#1902）。
 var trayPainter struct {
 	sync.Mutex
 	tester *ui.Tester
