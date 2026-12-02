@@ -30,9 +30,8 @@ gh workflow run release.yml --ref master -f bump=patch
    发布，不再升档。否则算出新版本号（见下节）。这一步在检查之前。
 2. 调用 `Windows validation` 工作流（`.github/workflows/ci.yml`，做法见 `docs/testing/manual-ci.md`）：
    在 Linux 上构建 EXE 与安装包，在 Windows 上对这两个文件跑冒烟测试和安装测试；`gate=true` 时还跑检查
-   （`scripts/check.sh` 与 Windows 上的 Go 测试），没打开时传 `skip_gate` 跳过这两样。发版时它在构建前用
-   `go run ./tools/release set-version` 把新版本写进构建作业自己检出的 `mygo.json`；测试的检出保持仓里
-   的占位版本。
+   （`scripts/check.sh` 与 Windows 上的 Go 测试），没打开时传 `skip_gate` 跳过这两样。发版时它在构建命令上
+   通过 `mygo build -version` 传入新版本号，不修改仓里的 `mygo.json`。
 3. `tools/release package` 生成便携 EXE、当前用户安装包、第三方声明与对应源码包，每个发布文件旁各带
    一个 `.sha256` 校验文件，全部放在一个只放发布文件的目录里，并核对 EXE 的文件版本是新版本、
    每个校验文件都对、源码包是 `third_party/NOTICE.md` 固定的那一份。
@@ -45,9 +44,9 @@ gh workflow run release.yml --ref master -f bump=patch
 - 基线是仓里所有纯 `vX.Y.Z` tag（三段数字，无前后缀）中按语义化版本比较最高的那个，按 `bump` 升一档。
   版本因此只升不降。
 - 仓里 `mygo.json` 的 `version` 固定为开发占位值 `0.0.0`，本地构建的 EXE 与安装包显示的就是这个
-  占位版本。Release 工作流只在构建时把它改成 `X.Y.Z`，不提交回仓库。
-- EXE 的文件版本是 `X.Y.Z.0`，安装包登记的 `DisplayVersion` 是 `X.Y.Z`，都由 `mygo build` 按
-  `mygo.json` 写入。安装包按固定的标识 `io.github.dzshzx.powermeter` 覆盖原安装，不比较版本号；
+  占位版本。Release 工作流构建时通过 `mygo build -version X.Y.Z` 覆写，不改写 `mygo.json`。
+- EXE 的文件版本是 `X.Y.Z.0`，安装包登记的 `DisplayVersion` 是 `X.Y.Z`，都由 `mygo build` 按传入
+  版本号（或 `mygo.json`）写入。安装包按固定的标识 `io.github.dzshzx.powermeter` 覆盖原安装，不比较版本号；
   本地占位版本不会进入正式包。1.5 及更早的版本（C# 程序，Inno Setup 安装）不能就地升级：
   安装包发现它就停下，请用户先卸载。
 - 没有另外的构建号。
@@ -71,7 +70,7 @@ go run ./tools/release verify -version X.Y.Z -out <空目录>
 第三方声明与发布的一致及对应源码包，并在输出目录写出 `verification.json` 与窗口截图。
 
 公开的 EXE 在 Linux 上可逐字节复现：在不带 tag 的克隆里检出 Release 说明写的 `source_commit`，取字体、
-写入版本、构建，得到的 `PowerMeter.exe` 与发布文件的 SHA-256 相同（v1.6.0 实测）。tag 会改变嵌入的模块版本，
+带 `-version` 构建，得到的 `PowerMeter.exe` 与发布文件的 SHA-256 相同（v1.6.0 实测）。tag 会改变嵌入的模块版本，
 所以克隆时不带 tag；字体由 HarfBuzz 的 `hb-subset` 裁剪，它的版本也要与发版构建相同（Release 工作流的
 日志里 `hb-subset --version` 一行）；安装包内含打包时间，不能逐字节复现。
 
@@ -79,8 +78,7 @@ go run ./tools/release verify -version X.Y.Z -out <空目录>
 git clone --no-tags https://github.com/dzshzx/power-meter.git && cd power-meter
 git checkout <source_commit>
 go run ./tools/fonts
-go run ./tools/release set-version -version X.Y.Z
-go tool mygo build -platform windows/amd64 -skip-installer
+go tool mygo build -platform windows/amd64 -skip-installer -version X.Y.Z
 sha256sum dist/windows-amd64/PowerMeter.exe
 ```
 

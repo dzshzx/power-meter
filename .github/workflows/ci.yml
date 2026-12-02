@@ -57,17 +57,17 @@ jobs:
       - name: Fetch MiSans (pinned SHA-256) and cut it for the app's text
         run: go run ./tools/fonts
 
-      # mygo.json carries the 0.0.0 placeholder, which the tests check; this
-      # checkout only builds, so stamping the version here leaves every
-      # test's checkout as committed.
-      - name: Write release version into mygo.json
-        if: inputs.version
+      # mygo.json carries the 0.0.0 placeholder for local and manual builds;
+      # release builds override it via -version without touching mygo.json.
+      - name: Build executable and installer
         env:
           VERSION: ${{ inputs.version }}
-        run: go run ./tools/release set-version -version "$VERSION"
-
-      - name: Build executable and installer
-        run: go tool mygo build -platform windows/amd64
+        run: |
+          args=(-platform windows/amd64)
+          if [[ -n "$VERSION" ]]; then
+            args+=(-version "$VERSION")
+          fi
+          go tool mygo build "${args[@]}"
 
       - name: Save the build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

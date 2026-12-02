@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -127,5 +128,23 @@ func TestReleaseSummary(t *testing.T) {
 	}
 	if len(files) != 1 || files[0] != filepath.Join(dir, "a.exe") {
 		t.Errorf("files %v", files)
+	}
+}
+
+// TestRepositoryPlaceholder 确保仓内 mygo.json 保持开发占位版本号 0.0.0，
+// 避免手滑提交正式版本号导致本地与手动触发的 CI 校验版本失配。
+func TestRepositoryPlaceholder(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(repoRoot(), "mygo.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Version != "0.0.0" {
+		t.Fatalf("mygo.json version = %q, want %q", cfg.Version, "0.0.0")
 	}
 }
