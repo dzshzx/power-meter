@@ -23,6 +23,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/power"
 	"github.com/dzshzx/power-meter/internal/sensors"
 	"github.com/dzshzx/power-meter/internal/settings"
+	"github.com/dzshzx/power-meter/internal/updater"
 	"github.com/dzshzx/power-meter/internal/winapp"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -58,6 +59,8 @@ type app struct {
 	startupBusy bool
 	lastChange  string
 	lastDone    bool
+	updater     *updater.Manager
+	autoTimer   *time.Timer
 }
 
 // fit 记录窗口最近一次适配时的内容高度及所在显示器的工作区与缩放比。
@@ -77,22 +80,34 @@ func Run(o Options) int {
 		glyph:   "\x00",
 	}
 	defer a.sources.Close()
+	a.updater = updater.NewManager(updater.Config{
+		CurrentVersion: winapp.AppVersion(),
+		Mode:           updater.DetectMode(),
+		OnChange:       a.onUpdateChange,
+		OnManualResult: a.onManualUpdateResult,
+		OnInstalled:    func() { mygo.RunOnMain(mygo.App.Quit) },
+	})
 	a.model = gui.Model{
 		Mode:            a.session.Mode(),
 		Pinned:          true,
 		Elevated:        o.Elevated,
 		Language:        i18n.Preference(),
 		ElevationNotice: o.ElevationNotice,
+		Update:          toGUIUpdate(a.updater.State()),
 	}
 	a.model.View = a.session.Render()
 	a.model.Actions = gui.Actions{
-		SetMode:      a.setMode,
-		SetPinned:    a.setPinned,
-		Minimize:     a.hide,
-		Close:        mygo.App.Quit,
-		SetAutostart: a.setStartup,
-		SetLanguage:  a.setLanguage,
-		Elevate:      a.elevate,
+		SetMode:       a.setMode,
+		SetPinned:     a.setPinned,
+		Minimize:      a.hide,
+		Close:         mygo.App.Quit,
+		SetAutostart:  a.setStartup,
+		SetLanguage:   a.setLanguage,
+		Elevate:       a.elevate,
+		CheckUpdate:   a.checkUpdate,
+		StartUpdate:   a.updater.StartDownloadAndInstall,
+		SkipUpdate:    a.updater.Skip,
+		DismissUpdate: a.updater.Dismiss,
 	}
 	// 按文档约定切换到 mygo 的 CPU 渲染器（docs/ui/rendering.md），
 	// 每个窗口创建渲染器时会读取该环境变量。
@@ -112,6 +127,12 @@ func (a *app) stop() {
 	default:
 		close(a.done)
 	}
+	if a.autoTimer != nil {
+		a.autoTimer.Stop()
+	}
+	if a.updater != nil {
+		a.updater.Close()
+	}
 }
 
 func (a *app) start() {
@@ -123,6 +144,14 @@ func (a *app) start() {
 		_ = a.opts.Listen(func() { mygo.RunOnMain(a.show) })
 	}
 	a.refreshStartup()
+	a.autoTimer = time.AfterFunc(3*time.Second, func() {
+		select {
+		case <-a.done:
+			return
+		default:
+			a.updater.CheckAuto()
+		}
+	})
 	go a.capture()
 }
 
@@ -374,4 +403,99 @@ func (a *app) applyStartup(s autostart.Status) {
 		item.SetEnabled(a.model.Autostart.Enabled)
 	}
 	a.present(a.model.View)
+}
+
+func (a *app) checkUpdate() {
+	if a.updater != nil {
+		a.updater.CheckManual()
+	}
+}
+
+func (a *app) onUpdateChange(s updater.State) {
+	select {
+	case <-a.done:
+		return
+	default:
+	}
+	a.update(func() {
+		a.model.Update = toGUIUpdate(s)
+		if s.DialogOpen {
+			a.model.SettingsOpen = false
+		}
+		a.syncUpdateMenu()
+	})
+}
+
+func (a *app) onManualUpdateResult(res updater.ManualResult) {
+	select {
+	case <-a.done:
+		return
+	default:
+	}
+	var visible bool
+	mygo.RunOnMain(func() {
+		visible = a.shows()
+		if res.Outcome == updater.OutcomeAvailable {
+			a.model.SettingsOpen = false
+			a.model.Update.DialogOpen = true
+			a.show()
+		}
+	})
+	if visible || res.Outcome == updater.OutcomeAvailable || res.Outcome == updater.OutcomeNone {
+		return
+	}
+	go showUpdateDialog(res)
+}
+
+func showUpdateDialog(res updater.ManualResult) {
+	switch res.Outcome {
+	case updater.OutcomeUpToDate:
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{
+			Type:    mygo.MessageInfo,
+			Title:   i18n.Get("已是最新版本"),
+			Message: i18n.Format("当前已是最新版本（v{0}）。", res.CurrentVersion),
+		})
+	case updater.OutcomeError:
+		_, _ = mygo.Dialog.Message(mygo.MessageOptions{
+			Type:    mygo.MessageError,
+			Title:   i18n.Get("检查更新"),
+			Message: i18n.Format("检查更新失败：{0}", res.ErrorText),
+		})
+	}
+}
+
+func toGUIUpdate(s updater.State) gui.Update {
+	return gui.Update{
+		CurrentVersion: s.CurrentVersion,
+		Phase:          toGUIUpdatePhase(s.Phase),
+		HasBadge:       s.HasBadge,
+		DialogOpen:     s.DialogOpen,
+		LatestVersion:  s.LatestVersion,
+		PublishedAt:    s.PublishedAt,
+		Changelog:      s.Changelog,
+		Progress:       s.Progress,
+		ProgressText:   s.ProgressText,
+		ErrorText:      s.ErrorText,
+	}
+}
+
+func toGUIUpdatePhase(p updater.Phase) gui.UpdatePhase {
+	switch p {
+	case updater.PhaseChecking:
+		return gui.UpdateChecking
+	case updater.PhaseUpToDate:
+		return gui.UpdateUpToDate
+	case updater.PhaseAvailable:
+		return gui.UpdateAvailable
+	case updater.PhaseDownloading:
+		return gui.UpdateDownloading
+	case updater.PhaseVerifying:
+		return gui.UpdateVerifying
+	case updater.PhaseInstalling:
+		return gui.UpdateInstalling
+	case updater.PhaseError:
+		return gui.UpdateError
+	default:
+		return gui.UpdateIdle
+	}
 }

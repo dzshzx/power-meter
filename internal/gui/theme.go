@@ -1,7 +1,7 @@
 // Package gui 使用 mygo 原生界面库绘制功率计主窗口、设置浮层与托盘图标，
-// 风格参照 COUI 17（ColorOS 17）：带圆角的主面板内嵌多组圆角卡片，
-// 全局采用 MiSans 字体与中性灰阶，以蓝色区分数据与交互操作，仅在提示警告时
-// 使用琥珀色、传感器出错时使用红色。本包只负责按 meter.View 的指示绘制，
+// 风格参照 Miuix（HyperOS）：浅色白灰底配纯白卡片、深色纯黑底配深灰卡片，
+// 连续圆角与 MiSans 字体搭配 HyperOS 蓝强调色，仅在提示警告时使用琥珀色、
+// 传感器出错或更新红点时使用红色。本包只负责按 meter.View 的指示绘制，
 // 显示规则均定义在 meter 包中；所有几何尺寸均以 DIP 为单位，由 mygo 按窗口
 // DPI 自动缩放。
 package gui
@@ -15,27 +15,30 @@ import (
 
 // palette 保存单套外观主题的配色方案；窗口会跟随系统浅色或深色模式切换。
 type palette struct {
-	dark      bool
-	page      ui.Color // 底层主面板背景色，位于分组卡片下方
-	group     ui.Color // 圆角分组卡片背景色
-	popup     ui.Color // 面板上方的弹出浮层背景色
-	border    ui.Color // 面板外框描边色
-	ink       ui.Color // 主文本色
-	inkSoft   ui.Color // 估算主读数文本色：比主文本色浅一档
-	ink2      ui.Color // 说明文字、单位与辅助数值色
-	ink3      ui.Color // 占位符与坐标轴标签色
-	faint     ui.Color // 趋势图水平刻度线颜色
-	divider   ui.Color
-	hover     ui.Color
-	press     ui.Color
-	accent    ui.Color // 趋势线、链接与开关强调色（用于数据与交互）
-	warn      ui.Color // 提示卡片警告图标色
-	danger    ui.Color // 传感器异常警示色
-	track     ui.Color // 分段控件轨道底色
-	indicator ui.Color // 分段控件当前选中项底色
-	switchOff ui.Color
-	button    ui.Color // 次级按钮填充色
-	shadow    ui.Color
+	dark       bool
+	page       ui.Color // 底层主面板背景色（Miuix surface）
+	group      ui.Color // 圆角分组卡片背景色（Miuix surfaceContainer）
+	popup      ui.Color // 面板上方的弹出浮层与弹窗背景色（Miuix surfaceContainer）
+	insetBlock ui.Color // 弹窗内嵌文本块底色
+	border     ui.Color // 面板外框描边色
+	ink        ui.Color // 主文本色（Miuix onSurface）
+	inkSoft    ui.Color // 估算主读数文本色（Miuix onSurfaceSecondary）
+	ink2       ui.Color // 说明文字、单位与辅助数值色（Miuix onSurfaceVariantSummary）
+	ink3       ui.Color // 占位符与坐标轴标签色（Miuix onSurfaceContainerVariant）
+	faint      ui.Color // 趋势图水平刻度线颜色
+	divider    ui.Color // 分隔细线（Miuix dividerLine）
+	hover      ui.Color
+	press      ui.Color
+	accent     ui.Color // 主题蓝填充（Miuix primary）
+	accentText ui.Color // 主题蓝文字（Miuix onTertiaryContainer）
+	accentSoft ui.Color // 主题蓝淡底容器（Miuix tertiaryContainer）
+	warn       ui.Color // 提示卡片警告图标色
+	danger     ui.Color // 异常警示与更新红点色（Miuix error）
+	track      ui.Color // 分段控件轨道底色
+	indicator  ui.Color // 分段控件当前选中项底色
+	switchOff  ui.Color // 开关关闭轨道色（Miuix secondary）
+	button     ui.Color // 次级按钮填充色（Miuix secondaryVariant）
+	shadow     ui.Color
 }
 
 func argb(v uint32) ui.Color {
@@ -43,50 +46,56 @@ func argb(v uint32) ui.Color {
 }
 
 var lightPalette = palette{
-	page:      argb(0xFFF0F1F3),
-	group:     argb(0xFFFFFFFF),
-	popup:     argb(0xFFFFFFFF),
-	border:    argb(0x14000000),
-	ink:       argb(0xE6000000),
-	inkSoft:   argb(0xC2000000),
-	ink2:      argb(0x8F000000),
-	ink3:      argb(0x5C000000),
-	faint:     argb(0x12000000),
-	divider:   argb(0x14000000),
-	hover:     argb(0x0A000000),
-	press:     argb(0x14000000),
-	accent:    argb(0xFF0A72E8),
-	warn:      argb(0xFFD98E04),
-	danger:    argb(0xFFD93025),
-	track:     argb(0x0D000000),
-	indicator: argb(0xFFFFFFFF),
-	switchOff: argb(0x29000000),
-	button:    argb(0x0D000000),
-	shadow:    argb(0x29000000),
+	page:       argb(0xFFF7F7F7),
+	group:      argb(0xFFFFFFFF),
+	popup:      argb(0xFFFFFFFF),
+	insetBlock: argb(0xFFF7F7F7),
+	border:     argb(0x14000000),
+	ink:        argb(0xFF000000),
+	inkSoft:    argb(0xCC000000),
+	ink2:       argb(0x99000000),
+	ink3:       argb(0xFF959595),
+	faint:      argb(0x12000000),
+	divider:    argb(0xFFE0E0E0),
+	hover:      argb(0x0A000000),
+	press:      argb(0x14000000),
+	accent:     argb(0xFF3482FF),
+	accentText: argb(0xFF3482FF),
+	accentSoft: argb(0xFFEAF2FF),
+	warn:       argb(0xFFD98E04),
+	danger:     argb(0xFFE94634),
+	track:      argb(0xFFF0F0F0),
+	indicator:  argb(0xFFFFFFFF),
+	switchOff:  argb(0xFFE6E6E6),
+	button:     argb(0xFFF0F0F0),
+	shadow:     argb(0x24000000),
 }
 
 var darkPalette = palette{
-	dark:      true,
-	page:      argb(0xFF161616),
-	group:     argb(0xFF262626),
-	popup:     argb(0xFF303030),
-	border:    argb(0x1FFFFFFF),
-	ink:       argb(0xEBFFFFFF),
-	inkSoft:   argb(0xC7FFFFFF),
-	ink2:      argb(0x99FFFFFF),
-	ink3:      argb(0x61FFFFFF),
-	faint:     argb(0x14FFFFFF),
-	divider:   argb(0x1AFFFFFF),
-	hover:     argb(0x0FFFFFFF),
-	press:     argb(0x1AFFFFFF),
-	accent:    argb(0xFF4DA6FF),
-	warn:      argb(0xFFF2B33D),
-	danger:    argb(0xFFFF6B5E),
-	track:     argb(0x14FFFFFF),
-	indicator: argb(0x2EFFFFFF),
-	switchOff: argb(0x40FFFFFF),
-	button:    argb(0x17FFFFFF),
-	shadow:    argb(0x8C000000),
+	dark:       true,
+	page:       argb(0xFF000000),
+	group:      argb(0xFF242424),
+	popup:      argb(0xFF242424),
+	insetBlock: argb(0xFF1A1A1A),
+	border:     argb(0x1FFFFFFF),
+	ink:        argb(0xFFF2F2F2),
+	inkSoft:    argb(0xCCFFFFFF),
+	ink2:       argb(0x80FFFFFF),
+	ink3:       argb(0xFF737373),
+	faint:      argb(0x14FFFFFF),
+	divider:    argb(0xFF393939),
+	hover:      argb(0x10FFFFFF),
+	press:      argb(0x1CFFFFFF),
+	accent:     argb(0xFF277AF7),
+	accentText: argb(0xFF4788FF),
+	accentSoft: argb(0xFF2B3B54),
+	warn:       argb(0xFFF2B33D),
+	danger:     argb(0xFFF12522),
+	track:      argb(0xFF2D2D2D),
+	indicator:  argb(0xFF434343),
+	switchOff:  argb(0xFF505050),
+	button:     argb(0xFF434343),
+	shadow:     argb(0x99000000),
 }
 
 func paletteFor(dark bool) *palette {
@@ -119,12 +128,14 @@ const (
 // 嵌套圆角保持同心：内嵌卡片的圆角半径等于面板圆角减去内边距。
 const (
 	panelWidth   = 360
-	panelRadius  = 32
+	panelRadius  = 28
 	shadowSide   = 16
 	shadowTop    = 10
 	shadowBottom = 24
 	inset        = 12 // 面板边缘到卡片的边距，以及卡片之间的间距
-	groupRadius  = panelRadius - inset
+	groupRadius  = 16 // Miuix 分组卡片标准圆角（16 DIP）
+	dialogRadius = 24 // Miuix 对话框标准连续圆角（24 DIP）
+	buttonRadius = 14 // Miuix 实心按钮标准圆角（14 DIP）
 	groupPadding = 18
 	titleBar     = 48
 	footerHeight = titleBar // 页脚高度与标题栏对称

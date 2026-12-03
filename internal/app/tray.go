@@ -35,6 +35,7 @@ func (a *app) buildTray() {
 				item.SetChecked(a.model.Autostart.Checked)
 			}},
 		{ID: "language", Label: "语言 / Language", Submenu: languages},
+		{ID: "update", Label: a.updateMenuLabel(), Click: func(*mygo.MenuItem, *mygo.Window) { a.checkUpdate() }},
 		mygo.Separator(),
 		{ID: "退出", Label: i18n.Get("退出"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	})
@@ -76,7 +77,24 @@ func (a *app) translateMenu() {
 	for _, l := range []string{i18n.System, i18n.Chinese, i18n.English} {
 		a.menu.ItemByID("lang:" + l).SetChecked(a.model.Language == l)
 	}
+	a.syncUpdateMenu()
 	a.checkMenu()
+}
+
+func (a *app) updateMenuLabel() string {
+	if a.model.Update.HasBadge && a.model.Update.LatestVersion != "" {
+		return i18n.Format("检查更新（v{0}）", a.model.Update.LatestVersion)
+	}
+	return i18n.Get("检查更新")
+}
+
+func (a *app) syncUpdateMenu() {
+	if a.menu == nil {
+		return
+	}
+	if item := a.menu.ItemByID("update"); item != nil {
+		item.SetLabel(a.updateMenuLabel())
+	}
 }
 
 // updateTray 刷新托盘图标与提示文案；仅当图标文字或配色变化时重绘图标。

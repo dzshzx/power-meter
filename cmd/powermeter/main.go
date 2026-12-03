@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/selftest"
 	"github.com/dzshzx/power-meter/internal/sensors"
 	"github.com/dzshzx/power-meter/internal/settings"
+	"github.com/dzshzx/power-meter/internal/updater"
 	"github.com/dzshzx/power-meter/internal/winapp"
 	thirdparty "github.com/dzshzx/power-meter/third_party"
 )
@@ -65,6 +66,7 @@ func runGUI(route cli.Route) int {
 	if elevation.Started {
 		return 0
 	}
+	updater.CleanupOld()
 	elevated := winapp.IsElevated()
 	notice := elevation.Message
 	if elevated {

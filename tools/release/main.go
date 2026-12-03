@@ -4,6 +4,7 @@
 //	release next-version -bump patch|minor|major -branch <default branch> [-dry-run]
 //	release package -version X.Y.Z -build dist/windows-amd64 -out <empty dir>
 //	release publish -version X.Y.Z -assets <package output> [-dry-run]
+//	release manifest -version X.Y.Z -assets <package output> [-branch update-manifest] [-dry-run]
 //	release smoke -exe <PowerMeter.exe> -work <dir>
 //	release install-test -version X.Y.Z -build dist/windows-amd64
 //	release verify -version X.Y.Z -out <empty dir>
@@ -29,6 +30,8 @@ func main() {
 		err = runPackage(args)
 	case "publish":
 		err = runPublish(args)
+	case "manifest":
+		err = runManifest(args)
 	case "smoke":
 		err = runSmoke(args)
 	case "install-test":
@@ -45,7 +48,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: release next-version|package|publish|smoke|install-test|verify [flags]")
+	fmt.Fprintln(os.Stderr, "usage: release next-version|package|publish|manifest|smoke|install-test|verify [flags]")
 	os.Exit(2)
 }
 

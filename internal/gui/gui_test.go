@@ -20,14 +20,18 @@ import (
 
 // recorder 封装测试用模型，记录窗口发出的各项操作请求。
 type recorder struct {
-	model     Model
-	modes     []meter.Mode
-	pinned    []bool
-	minimized int
-	closed    int
-	autostart []bool
-	languages []string
-	elevated  int
+	model           Model
+	modes           []meter.Mode
+	pinned          []bool
+	minimized       int
+	closed          int
+	autostart       []bool
+	languages       []string
+	elevated        int
+	checkedUpdate   int
+	startedUpdate   int
+	skippedUpdate   int
+	dismissedUpdate int
 }
 
 func newRecorder(scenario string) *recorder {
@@ -35,13 +39,17 @@ func newRecorder(scenario string) *recorder {
 	r := &recorder{}
 	r.model = Model{View: v, Mode: mode, Pinned: true, Language: i18n.System, Autostart: Autostart{Enabled: true}}
 	r.model.Actions = Actions{
-		SetMode:      func(m meter.Mode) { r.modes = append(r.modes, m) },
-		SetPinned:    func(on bool) { r.pinned = append(r.pinned, on) },
-		Minimize:     func() { r.minimized++ },
-		Close:        func() { r.closed++ },
-		SetAutostart: func(on bool) { r.autostart = append(r.autostart, on) },
-		SetLanguage:  func(l string) { r.languages = append(r.languages, l) },
-		Elevate:      func() { r.elevated++ },
+		SetMode:       func(m meter.Mode) { r.modes = append(r.modes, m) },
+		SetPinned:     func(on bool) { r.pinned = append(r.pinned, on) },
+		Minimize:      func() { r.minimized++ },
+		Close:         func() { r.closed++ },
+		SetAutostart:  func(on bool) { r.autostart = append(r.autostart, on) },
+		SetLanguage:   func(l string) { r.languages = append(r.languages, l) },
+		Elevate:       func() { r.elevated++ },
+		CheckUpdate:   func() { r.checkedUpdate++ },
+		StartUpdate:   func() { r.startedUpdate++ },
+		SkipUpdate:    func() { r.skippedUpdate++ },
+		DismissUpdate: func() { r.dismissedUpdate++ },
 	}
 	return r
 }
@@ -245,6 +253,56 @@ func TestDisabledAutostartIgnoresClicks(t *testing.T) {
 	}
 }
 
+func TestUpdateInteractions(t *testing.T) {
+	eachLanguage(t, func(t *testing.T) {
+		r := previewRecorder("settings-update")
+		tt := r.tester(false)
+		if err := tt.Click(i18n.Get("检查更新")); err != nil {
+			t.Fatalf("click check update: %v", err)
+		}
+		if r.checkedUpdate != 1 || r.model.SettingsOpen {
+			t.Fatalf("clicking update row with badge triggers check and closes settings: checked=%d open=%v", r.checkedUpdate, r.model.SettingsOpen)
+		}
+
+		// 打开新版本弹层并依次验证下载、跳过与稍后回调。
+		r = previewRecorder("update-available")
+		tt = r.tester(false)
+		for _, want := range []string{i18n.Get("发现新版本"), "v1.6.7 → v1.6.8", i18n.Format("发布时间：{0}", "2026-12-03 16:00")} {
+			if !tt.HasText(want) {
+				t.Errorf("update dialog missing %q in %q", want, tt.Texts())
+			}
+		}
+		for _, label := range []string{"下载并安装", "跳过此版本", "稍后"} {
+			if err := tt.Click(i18n.Get(label)); err != nil {
+				t.Fatalf("click %s: %v", label, err)
+			}
+		}
+		if r.startedUpdate != 1 || r.skippedUpdate != 1 || r.dismissedUpdate != 1 {
+			t.Fatalf("update dialog callbacks mismatch: start=%d skip=%d dismiss=%d", r.startedUpdate, r.skippedUpdate, r.dismissedUpdate)
+		}
+
+		// 下载中禁用跳过与稍后按钮。
+		r = previewRecorder("update-downloading")
+		tt = r.tester(false)
+		_ = tt.Click(i18n.Get("跳过此版本"))
+		_ = tt.Click(i18n.Get("稍后"))
+		if r.skippedUpdate != 0 || r.dismissedUpdate != 0 {
+			t.Fatalf("busy update dialog must ignore skip/later clicks: skip=%d dismiss=%d", r.skippedUpdate, r.dismissedUpdate)
+		}
+
+		// 出错时展示重试按钮并可触发重新下载。
+		r.model.Update.Phase = UpdateError
+		r.model.Update.ErrorText = "download error"
+		tt.Frame()
+		if err := tt.Click(i18n.Get("重试下载")); err != nil {
+			t.Fatalf("click retry: %v", err)
+		}
+		if r.startedUpdate != 1 {
+			t.Fatalf("retry click should trigger StartUpdate, got %d", r.startedUpdate)
+		}
+	})
+}
+
 func TestSplitFigure(t *testing.T) {
 	cases := map[string]figure{
 		"≈ 19.39 W": {"≈", "19.39", "W"},
@@ -302,6 +360,43 @@ func previewRecorder(scenario string) *recorder {
 	case "settings":
 		r := newRecorder("charging")
 		r.model.SettingsOpen = true
+		r.model.Update.CurrentVersion = "1.6.7"
+		return r
+	case "settings-update":
+		r := newRecorder("charging")
+		r.model.SettingsOpen = true
+		r.model.Update = Update{
+			CurrentVersion: "1.6.7",
+			Phase:          UpdateAvailable,
+			HasBadge:       true,
+			LatestVersion:  "1.6.8",
+		}
+		return r
+	case "update-available":
+		r := newRecorder("charging")
+		r.model.Update = Update{
+			CurrentVersion: "1.6.7",
+			Phase:          UpdateAvailable,
+			HasBadge:       true,
+			DialogOpen:     true,
+			LatestVersion:  "1.6.8",
+			PublishedAt:    "2026-12-03 16:00",
+			Changelog:      "主要更新：\n• 新增应用内自动与手动检查更新，支持多源下载与 SHA-256 校验\n• 升级界面框架至 mygo v0.11.1，降低常驻内存波动\n• 润色诊断提示与安装程序文案\n• 修复高分屏跨显示器切换时的局部排版偏差",
+		}
+		return r
+	case "update-downloading":
+		r := newRecorder("charging")
+		r.model.Update = Update{
+			CurrentVersion: "1.6.7",
+			Phase:          UpdateDownloading,
+			HasBadge:       true,
+			DialogOpen:     true,
+			LatestVersion:  "1.6.8",
+			PublishedAt:    "2026-12-03 16:00",
+			Changelog:      "主要更新：\n• 新增应用内自动与手动检查更新，支持多源下载与 SHA-256 校验\n• 升级界面框架至 mygo v0.11.1",
+			Progress:       0.62,
+			ProgressText:   "62%",
+		}
 		return r
 	case "startup":
 		r := newRecorder("charging")
@@ -328,7 +423,7 @@ func TestPreviews(t *testing.T) {
 		if !i18n.IsChinese() {
 			lang = "en"
 		}
-		for _, scenario := range append(scenarios, "settings", "startup") {
+		for _, scenario := range append(scenarios, "settings", "settings-update", "update-available", "update-downloading", "startup") {
 			for _, dark := range []bool{false, true} {
 				for _, scale := range []float32{1, 1.75} {
 					r := previewRecorder(scenario)

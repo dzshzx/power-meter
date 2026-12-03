@@ -3,6 +3,8 @@
 package settings
 
 import (
+	"strings"
+
 	"github.com/dzshzx/power-meter/internal/i18n"
 	"github.com/dzshzx/power-meter/internal/meter"
 )
@@ -12,8 +14,9 @@ const Path = `Software\PowerMeter`
 
 // 注册表值名称。
 const (
-	displayMode = "DisplayMode"
-	language    = "Language"
+	displayMode    = "DisplayMode"
+	language       = "Language"
+	skippedVersion = "SkippedVersion"
 )
 
 // Mode 返回已保存的显示模式，默认为整机模式。
@@ -38,4 +41,14 @@ func Language() string {
 // SaveLanguage 保存语言偏好。
 func SaveLanguage(lang string) error {
 	return write(language, lang)
+}
+
+// SkippedVersion 返回用户选择跳过的版本号（"X.Y.Z"），未设置时返回空串。
+func SkippedVersion() string {
+	return strings.TrimSpace(read(skippedVersion))
+}
+
+// SaveSkippedVersion 保存用户跳过的版本号（"X.Y.Z" 或空串）。
+func SaveSkippedVersion(version string) error {
+	return write(skippedVersion, strings.TrimSpace(version))
 }
