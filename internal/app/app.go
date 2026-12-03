@@ -61,6 +61,7 @@ type app struct {
 	lastDone    bool
 	updater     *updater.Manager
 	autoTimer   *time.Timer
+	updateLabel string
 }
 
 // fit 记录窗口最近一次适配时的内容高度及所在显示器的工作区与缩放比。
@@ -406,9 +407,14 @@ func (a *app) applyStartup(s autostart.Status) {
 }
 
 func (a *app) checkUpdate() {
-	if a.updater != nil {
-		a.updater.CheckManual()
+	if a.updater == nil {
+		return
 	}
+	if a.updater.State().Busy() {
+		a.model.SettingsOpen = false
+		a.show()
+	}
+	a.updater.CheckManual()
 }
 
 func (a *app) onUpdateChange(s updater.State) {

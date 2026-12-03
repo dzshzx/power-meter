@@ -93,7 +93,6 @@ type Manager struct {
 	autoChecked bool
 	checking    bool
 	manualWait  bool
-	installing  bool
 }
 
 // NewManager 创建自更新状态机；无效的 CurrentVersion 会回退为 0.0.0。
@@ -160,7 +159,7 @@ func (m *Manager) CheckAuto() {
 		return
 	}
 	m.mu.Lock()
-	if m.autoChecked || m.checking || m.installing {
+	if m.autoChecked || m.checking || m.state.Busy() {
 		m.mu.Unlock()
 		return
 	}
@@ -176,7 +175,7 @@ func (m *Manager) CheckAuto() {
 // 若当前正在下载/校验/安装，则仅重新打开进度弹层。
 func (m *Manager) CheckManual() {
 	m.mu.Lock()
-	if m.installing || m.state.Busy() {
+	if m.state.Busy() {
 		m.state.DialogOpen = true
 		snap := m.state
 		m.mu.Unlock()
@@ -212,7 +211,7 @@ func (m *Manager) runCheck() {
 	m.checking = false
 	manual = m.manualWait
 	m.manualWait = false
-	if m.ctx.Err() != nil {
+	if m.ctx.Err() != nil || m.state.Busy() {
 		m.mu.Unlock()
 		return
 	}
@@ -290,7 +289,7 @@ func (m *Manager) isSkipped(remote Semver) bool {
 // Skip 记录当前发现的新版本为跳过，关闭弹层并清除红点。
 func (m *Manager) Skip() {
 	m.mu.Lock()
-	if m.installing || m.state.Busy() || m.state.LatestVersion == "" {
+	if m.state.Busy() || m.state.LatestVersion == "" {
 		m.mu.Unlock()
 		return
 	}
@@ -309,7 +308,7 @@ func (m *Manager) Skip() {
 // Dismiss 关闭更新弹层，但保留新版本红点提示。
 func (m *Manager) Dismiss() {
 	m.mu.Lock()
-	if m.installing || m.state.Busy() {
+	if m.state.Busy() {
 		m.mu.Unlock()
 		return
 	}
@@ -327,12 +326,11 @@ func (m *Manager) Dismiss() {
 // StartDownloadAndInstall 启动单飞下载、校验并安装当前已发现的新版本。
 func (m *Manager) StartDownloadAndInstall() {
 	m.mu.Lock()
-	if m.installing || m.state.Busy() || m.manifest == nil {
+	if m.state.Busy() || m.manifest == nil {
 		m.mu.Unlock()
 		return
 	}
 	asset := m.selectAssetLocked()
-	m.installing = true
 	m.state.Phase = PhaseDownloading
 	m.state.DialogOpen = true
 	m.state.Progress = 0
@@ -369,9 +367,6 @@ func (m *Manager) runInstall(asset Asset) {
 		m.failInstall("安装失败：{0}", err)
 		return
 	}
-	m.mu.Lock()
-	m.installing = false
-	m.mu.Unlock()
 	if m.cfg.OnInstalled != nil {
 		m.cfg.OnInstalled()
 	}
@@ -379,7 +374,7 @@ func (m *Manager) runInstall(asset Asset) {
 
 func (m *Manager) onDownloadProgress(p Progress) {
 	m.mu.Lock()
-	if !m.installing || m.state.Phase != PhaseDownloading {
+	if m.state.Phase != PhaseDownloading {
 		m.mu.Unlock()
 		return
 	}
@@ -402,13 +397,9 @@ func (m *Manager) setPhase(phase Phase, progress float32, text string) {
 
 func (m *Manager) failInstall(formatKey string, err error) {
 	if errors.Is(err, context.Canceled) && m.ctx.Err() != nil {
-		m.mu.Lock()
-		m.installing = false
-		m.mu.Unlock()
 		return
 	}
 	m.mu.Lock()
-	m.installing = false
 	m.state.Phase = PhaseError
 	m.state.DialogOpen = true
 	m.state.ErrorText = i18n.Format(formatKey, err.Error())

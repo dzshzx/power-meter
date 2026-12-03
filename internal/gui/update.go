@@ -69,9 +69,6 @@ func updateRow(c *ui.Context, p *palette, m *Model) {
 		})
 	})
 	if row.Clicked() && m.Actions.CheckUpdate != nil {
-		if u.HasBadge && u.LatestVersion != "" && !checking {
-			m.SettingsOpen = false
-		}
 		m.Actions.CheckUpdate()
 	}
 }
@@ -80,12 +77,12 @@ func updateRowStatus(u Update, p *palette) (string, ui.Color) {
 	switch {
 	case u.Phase == UpdateChecking:
 		return i18n.Get("检查中…"), p.ink2
+	case u.Phase == UpdateError:
+		return i18n.Get("检查失败"), p.danger
 	case u.HasBadge && u.LatestVersion != "":
 		return "v" + u.LatestVersion, p.accentText
 	case u.Phase == UpdateUpToDate:
 		return i18n.Get("已是最新"), p.ink2
-	case u.Phase == UpdateError:
-		return i18n.Get("检查失败"), p.danger
 	case u.CurrentVersion != "":
 		return "v" + u.CurrentVersion, p.ink3
 	default:
@@ -103,13 +100,12 @@ func badgeDot(c *ui.Context, color ui.Color) ui.Element {
 // 顶部居中标题与版本胶囊，中部滚动区展示更新说明与错误提示，底部固定 Miuix 实心圆角按钮组。
 func updateDialog(c *ui.Context, p *palette, m *Model) {
 	u := m.Update
-	ph := float32(panelHeight(m))
 	ui.Overlay(c, func() {
 		scrim := argb(0x4D000000)
 		if p.dark {
 			scrim = argb(0x80000000)
 		}
-		ui.Column(c).Absolute().Left(shadowSide).Top(shadowTop).Width(panelWidth).Height(ph).
+		ui.Column(c).Absolute().Left(shadowSide).Top(shadowTop).Right(shadowSide).Bottom(shadowBottom).
 			Justify(ui.Center).AlignItems(ui.Center).Padding(16).
 			Draw(shape(scrim, panelRadius)).Font(textFont).TextColor(p.ink).Children(func() {
 			updateCard(c, p, m, u)
@@ -129,10 +125,8 @@ func updateCard(c *ui.Context, p *palette, m *Model, u Update) {
 			if u.CurrentVersion != "" {
 				ver = "v" + u.CurrentVersion + " → v" + u.LatestVersion
 			}
-			ui.Row(c).AlignItems(ui.Center).Gap(8).Children(func() {
-				ui.Row(c).Padding(3, 10, 3, 10).Radius(999).Background(p.accentSoft).Children(func() {
-					ui.Text(c, ver).Font(mediumFont).FontSize(captionSize).TextColor(p.accentText).FontFeatures(tabular).SingleLine()
-				})
+			ui.Row(c).Padding(3, 10, 3, 10).Radius(999).Background(p.accentSoft).Children(func() {
+				ui.Text(c, ver).Font(mediumFont).FontSize(captionSize).TextColor(p.accentText).FontFeatures(tabular).SingleLine()
 			})
 			if u.PublishedAt != "" {
 				label(c, i18n.Format("发布时间：{0}", u.PublishedAt), captionSize, p.ink2).FontFeatures(tabular)
