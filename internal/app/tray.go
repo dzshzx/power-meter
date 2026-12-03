@@ -23,6 +23,7 @@ func (a *app) buildTray() {
 		languages = append(languages, &mygo.MenuItem{ID: "lang:" + l.value, Label: i18n.Get(l.label), Type: mygo.MenuItemRadio,
 			Checked: a.model.Language == l.value, Click: func(*mygo.MenuItem, *mygo.Window) { a.setLanguage(l.value) }})
 	}
+	a.updateLabel = a.updateMenuLabel()
 	a.menu = mygo.NewMenu([]*mygo.MenuItem{
 		{ID: "显示窗口", Label: i18n.Get("显示窗口"), Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
 		radio("整机功率", meter.WholeSystem),
@@ -35,7 +36,7 @@ func (a *app) buildTray() {
 				item.SetChecked(a.model.Autostart.Checked)
 			}},
 		{ID: "language", Label: "语言 / Language", Submenu: languages},
-		{ID: "update", Label: a.updateMenuLabel(), Click: func(*mygo.MenuItem, *mygo.Window) { a.checkUpdate() }},
+		{ID: "update", Label: a.updateLabel, Click: func(*mygo.MenuItem, *mygo.Window) { a.checkUpdate() }},
 		mygo.Separator(),
 		{ID: "退出", Label: i18n.Get("退出"), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
 	})
@@ -92,8 +93,13 @@ func (a *app) syncUpdateMenu() {
 	if a.menu == nil {
 		return
 	}
+	label := a.updateMenuLabel()
+	if label == a.updateLabel {
+		return
+	}
 	if item := a.menu.ItemByID("update"); item != nil {
-		item.SetLabel(a.updateMenuLabel())
+		item.SetLabel(label)
+		a.updateLabel = label
 	}
 }
 

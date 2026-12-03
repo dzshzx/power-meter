@@ -265,7 +265,15 @@ func tagCommit(repo, tag, sha string) error {
 
 // gh 调用 GitHub CLI 并返回去除首尾空白的输出；测试中可替换此变量。
 var gh = func(args ...string) (string, error) {
-	out, err := exec.Command("gh", args...).Output()
+	return runGH(nil, args...)
+}
+
+func runGH(stdin []byte, args ...string) (string, error) {
+	cmd := exec.Command("gh", args...)
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
+	out, err := cmd.Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

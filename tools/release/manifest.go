@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"crypto/sha256"
@@ -14,9 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -118,13 +115,26 @@ func buildManifest(ctx context.Context, version, assetsDir, repo string, dryRun 
 	if err != nil {
 		return nil, err
 	}
-	installer, err := buildAssetEntry(ctx, assetsDir, installerAsset(version), repo, tag, dryRun, client)
-	if err != nil {
-		return nil, err
+	var (
+		installer, portable updater.Asset
+		instErr, portErr    error
+		wg                  sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		installer, instErr = buildAssetEntry(ctx, assetsDir, installerAsset(version), repo, tag, dryRun, client)
+	}()
+	go func() {
+		defer wg.Done()
+		portable, portErr = buildAssetEntry(ctx, assetsDir, portableAsset(version), repo, tag, dryRun, client)
+	}()
+	wg.Wait()
+	if instErr != nil {
+		return nil, instErr
 	}
-	portable, err := buildAssetEntry(ctx, assetsDir, portableAsset(version), repo, tag, dryRun, client)
-	if err != nil {
-		return nil, err
+	if portErr != nil {
+		return nil, portErr
 	}
 	m := &updater.Manifest{
 		SchemaVersion: updater.SchemaVersion,
@@ -191,7 +201,7 @@ type probeHit struct {
 // probeAssetURLs 并发探测候选反代，仅保留 HTTPS、2xx、非 HTML 且完整字节 SHA-256 与大小一致的地址；
 // 按耗时升序最多取 maxProxies 个不同主机，并在末尾始终追加官方下载 URL。
 func probeAssetURLs(ctx context.Context, baseClient *http.Client, candidates []string, officialURL string, wantSize int64, wantSHA256 string, maxProxies int) []string {
-	client := probeHTTPClient(baseClient)
+	client := updater.HTTPSOnlyClient(baseClient)
 	hits := make([]probeHit, 0, len(candidates))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -241,31 +251,9 @@ func probeAssetURLs(ctx context.Context, baseClient *http.Client, candidates []s
 	return selected
 }
 
-func probeHTTPClient(base *http.Client) *http.Client {
-	var c http.Client
-	if base != nil {
-		c = *base
-	}
-	prev := c.CheckRedirect
-	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if !strings.EqualFold(req.URL.Scheme, "https") {
-			return fmt.Errorf("non-https redirect: %s", req.URL.String())
-		}
-		if len(via) >= 10 {
-			return errors.New("too many redirects")
-		}
-		if prev != nil {
-			return prev(req, via)
-		}
-		return nil
-	}
-	return &c
-}
-
 func probeSingleURL(ctx context.Context, client *http.Client, rawURL string, wantSize int64, wantSHA256 string) (time.Duration, string, error) {
-	parsed, err := url.Parse(rawURL)
-	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
-		return 0, "", errors.New("not an https URL")
+	if err := updater.CheckHTTPSURL(rawURL); err != nil {
+		return 0, "", err
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
@@ -273,6 +261,7 @@ func probeSingleURL(ctx context.Context, client *http.Client, rawURL string, wan
 	if err != nil {
 		return 0, "", err
 	}
+	host := strings.ToLower(req.URL.Host)
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
@@ -301,7 +290,7 @@ func probeSingleURL(ctx context.Context, client *http.Client, rawURL string, wan
 	if subtle.ConstantTimeCompare([]byte(gotHash), []byte(wantSHA256)) != 1 {
 		return 0, "", errors.New("sha256 mismatch")
 	}
-	return time.Since(start), strings.ToLower(parsed.Host), nil
+	return time.Since(start), host, nil
 }
 
 // publishManifestBranch 通过 GitHub Git Data API 将 update.json 原子写入独立清单分支；
@@ -392,16 +381,4 @@ func ghWithJSON(method, endpoint string, payload any, wantSHA bool) (string, err
 }
 
 // ghInput 通过标准输入向 gh CLI 传递 JSON 负载；测试中可替换此变量。
-var ghInput = func(stdin []byte, args ...string) (string, error) {
-	cmd := exec.Command("gh", args...)
-	cmd.Stdin = bytes.NewReader(stdin)
-	out, err := cmd.Output()
-	if err != nil {
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			err = fmt.Errorf("%w: %s", err, bytes.TrimSpace(exit.Stderr))
-		}
-		return "", fmt.Errorf("gh %s: %w", args[0], err)
-	}
-	return strings.TrimSpace(string(out)), nil
-}
+var ghInput = runGH

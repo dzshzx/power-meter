@@ -106,8 +106,22 @@ func applyInstaller(ctx context.Context, setupPath string) error {
 	}
 	targetExe := filepath.Join(installDir, winapp.ExecutableName)
 	oldExe := targetExe + ".old"
+	curExe, _ := os.Executable()
+	// 当前从受保护自启副本运行时，安装包内的 --sync-autostart 会终止受保护副本并经计划任务重启新版；
+	// 异步脱离启动安装器并立即正常退出，避免当前进程在同步等待期间被子进程强杀。
+	if curExe != "" && winapp.SamePath(curExe, autostart.ProtectedCopyExe()) {
+		cmd := exec.Command(setupPath, "/S")
+		cmd.SysProcAttr = &syscall.SysProcAttr{
+			HideWindow:    true,
+			CreationFlags: windows.CREATE_NEW_PROCESS_GROUP,
+		}
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("启动静默安装程序失败：%w", err)
+		}
+		return nil
+	}
 	renamed := false
-	if curExe, err := os.Executable(); err == nil && winapp.SamePath(curExe, targetExe) {
+	if curExe != "" && winapp.SamePath(curExe, targetExe) {
 		_ = os.Remove(oldExe)
 		if err := os.Rename(targetExe, oldExe); err != nil {
 			return fmt.Errorf("重命名旧程序失败：%w", err)
@@ -161,7 +175,7 @@ func startHandoff(exe, dir string) error {
 // otherInstanceRunning 检查除当前进程外，是否已有受保护自启副本或新版主程序在运行。
 func otherInstanceRunning(targetExe string) bool {
 	candidates := []string{targetExe}
-	if copyExe := protectedCopyExe(); copyExe != "" {
+	if copyExe := autostart.ProtectedCopyExe(); copyExe != "" {
 		candidates = append(candidates, copyExe)
 	}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
@@ -184,18 +198,6 @@ func otherInstanceRunning(targetExe string) bool {
 		}
 	}
 	return false
-}
-
-func protectedCopyExe() string {
-	root, err := autostart.DefaultRoot()
-	if err != nil {
-		return ""
-	}
-	sid, err := winapp.UserSID()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(root, sid, winapp.ExecutableName)
 }
 
 func processMatchesAny(pid uint32, candidates []string) bool {

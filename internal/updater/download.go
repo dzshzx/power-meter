@@ -11,10 +11,15 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
-const progressThrottle = 250 * time.Millisecond
+const (
+	progressThrottle      = 250 * time.Millisecond
+	perSourceDownloadWait = 5 * time.Minute
+	downloadHeaderWait    = 15 * time.Second
+)
 
 // Progress 表示当前文件下载进度。
 type Progress struct {
@@ -63,7 +68,7 @@ func Download(ctx context.Context, client *http.Client, asset Asset, cacheDir st
 		}
 		_ = os.Remove(target)
 	}
-	httpClient := httpsOnlyClient(client)
+	httpClient := downloadHTTPClient(client)
 	var lastErr error
 	for _, rawURL := range asset.URLs {
 		if ctx.Err() != nil {
@@ -81,11 +86,25 @@ func Download(ctx context.Context, client *http.Client, asset Asset, cacheDir st
 	return "", lastErr
 }
 
+func downloadHTTPClient(base *http.Client) *http.Client {
+	c := HTTPSOnlyClient(base)
+	if c.Transport == nil {
+		if dt, ok := http.DefaultTransport.(*http.Transport); ok {
+			tr := dt.Clone()
+			tr.ResponseHeaderTimeout = downloadHeaderWait
+			c.Transport = tr
+		}
+	}
+	return c
+}
+
 func downloadFromURL(ctx context.Context, client *http.Client, rawURL, target string, asset Asset, onProgress func(Progress)) error {
-	if err := checkHTTPSURL(rawURL); err != nil {
+	if err := CheckHTTPSURL(rawURL); err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+	reqCtx, cancel := context.WithTimeout(ctx, perSourceDownloadWait)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
@@ -97,37 +116,27 @@ func downloadFromURL(ctx context.Context, client *http.Client, rawURL, target st
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
+	if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+		return errors.New("下载源返回 HTML 错误页")
+	}
+	if resp.ContentLength > 0 && resp.ContentLength != asset.Size {
+		return fmt.Errorf("响应大小不匹配：实际 %d，预期 %d", resp.ContentLength, asset.Size)
+	}
 	tmp := target + ".download"
 	_ = os.Remove(tmp)
-	written, gotHash, err := streamToFile(resp.Body, tmp, resolveTotal(resp.ContentLength, asset.Size), onProgress)
+	defer func() { _ = os.Remove(tmp) }()
+	written, gotHash, err := streamToFile(io.LimitReader(resp.Body, asset.Size+1), tmp, asset.Size, onProgress)
 	if err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
-	if asset.Size > 0 && written != asset.Size {
-		_ = os.Remove(tmp)
+	if written != asset.Size {
 		return fmt.Errorf("文件大小不匹配：实际 %d，预期 %d", written, asset.Size)
 	}
 	if subtle.ConstantTimeCompare([]byte(gotHash), []byte(asset.SHA256)) != 1 {
-		_ = os.Remove(tmp)
 		return fmt.Errorf("SHA-256 不匹配：实际 %s，预期 %s", gotHash, asset.SHA256)
 	}
 	_ = os.Remove(target)
-	if err := os.Rename(tmp, target); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
-}
-
-func resolveTotal(contentLength, assetSize int64) int64 {
-	if contentLength > 0 {
-		return contentLength
-	}
-	if assetSize > 0 {
-		return assetSize
-	}
-	return -1
+	return os.Rename(tmp, target)
 }
 
 func streamToFile(src io.Reader, dstPath string, total int64, onProgress func(Progress)) (int64, string, error) {

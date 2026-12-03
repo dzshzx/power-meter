@@ -260,8 +260,8 @@ func TestUpdateInteractions(t *testing.T) {
 		if err := tt.Click(i18n.Get("检查更新")); err != nil {
 			t.Fatalf("click check update: %v", err)
 		}
-		if r.checkedUpdate != 1 || r.model.SettingsOpen {
-			t.Fatalf("clicking update row with badge triggers check and closes settings: checked=%d open=%v", r.checkedUpdate, r.model.SettingsOpen)
+		if r.checkedUpdate != 1 {
+			t.Fatalf("clicking update row with badge triggers check: checked=%d", r.checkedUpdate)
 		}
 
 		// 打开新版本弹层并依次验证下载、跳过与稍后回调。

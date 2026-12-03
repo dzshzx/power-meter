@@ -9,10 +9,10 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -111,7 +111,8 @@ func ValidateManifest(m *Manifest) error {
 
 func validateAsset(kind string, a *Asset) error {
 	name := strings.TrimSpace(a.Name)
-	if name == "" || strings.ContainsAny(name, `/\`) || strings.Contains(name, "..") {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\:`) ||
+		strings.Contains(name, "..") || filepath.Base(name) != name || filepath.VolumeName(name) != "" {
 		return fmt.Errorf("%s 资产文件名无效：%q", kind, a.Name)
 	}
 	a.Name = name
@@ -134,7 +135,7 @@ func normalizeHTTPSURLs(raw []string) ([]string, error) {
 	out := make([]string, 0, len(raw))
 	for _, item := range raw {
 		u := strings.TrimSpace(item)
-		if err := checkHTTPSURL(u); err != nil {
+		if err := CheckHTTPSURL(u); err != nil {
 			return nil, err
 		}
 		if _, dup := seen[u]; dup {
@@ -149,7 +150,8 @@ func normalizeHTTPSURLs(raw []string) ([]string, error) {
 	return out, nil
 }
 
-func checkHTTPSURL(raw string) error {
+// CheckHTTPSURL 校验 raw 是否为包含主机名的合法 HTTPS 地址。
+func CheckHTTPSURL(raw string) error {
 	parsed, err := url.Parse(raw)
 	if err != nil || !strings.EqualFold(parsed.Scheme, "https") || parsed.Host == "" {
 		return fmt.Errorf("仅允许 HTTPS 地址：%q", raw)
@@ -195,37 +197,74 @@ func DecodeManifestPayload(body []byte, allowGitHubWrapper bool) (*Manifest, err
 }
 
 type sourceResult struct {
-	index         int
 	authoritative bool
 	manifest      *Manifest
 	version       Semver
 	err           error
 }
 
+const authConvergeWindow = 400 * time.Millisecond
+
 // FetchManifest 并发拉取所有元数据源，并按权威优先、最高版本、同版本哈希一致性规则选出最终清单。
+// 当权威源成功返回后，最多等待短暂收敛窗口收集其余已返回镜像以检查同版本冲突，随后取消慢镜像。
 func FetchManifest(ctx context.Context, client *http.Client, sources []MetadataSource, userAgent string) (*Manifest, error) {
 	if len(sources) == 0 {
 		return nil, errors.New("未配置更新元数据源")
 	}
-	httpClient := httpsOnlyClient(client)
+	httpClient := HTTPSOnlyClient(client)
 	now := time.Now().Unix()
-	results := make([]sourceResult, len(sources))
+	fetchCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	var wg sync.WaitGroup
-	for i, src := range sources {
-		wg.Add(1)
-		go func(idx int, s MetadataSource) {
-			defer wg.Done()
-			m, err := fetchSingleSource(ctx, httpClient, s, userAgent, now)
-			res := sourceResult{index: idx, authoritative: s.Authoritative, manifest: m, err: err}
+	ch := make(chan sourceResult, len(sources))
+	authTotal := 0
+	for _, src := range sources {
+		if src.Authoritative {
+			authTotal++
+		}
+		go func(s MetadataSource) {
+			m, err := fetchSingleSource(fetchCtx, httpClient, s, userAgent, now)
+			res := sourceResult{authoritative: s.Authoritative, manifest: m, err: err}
 			if err == nil {
 				res.version, _ = ParseVersion(m.Version)
 			}
-			results[idx] = res
-		}(i, src)
+			ch <- res
+		}(src)
 	}
-	wg.Wait()
+	results := collectSourceResults(ch, len(sources), authTotal, cancel)
 	return selectManifest(results)
+}
+
+func collectSourceResults(ch <-chan sourceResult, total, authTotal int, cancel context.CancelFunc) []sourceResult {
+	results := make([]sourceResult, 0, total)
+	authDone, authOK := 0, false
+	var converge <-chan time.Time
+	var timer *time.Timer
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	for len(results) < total {
+		select {
+		case res := <-ch:
+			results = append(results, res)
+			if res.authoritative {
+				authDone++
+				if res.err == nil {
+					authOK = true
+				}
+				if authOK && authDone == authTotal && len(results) < total && timer == nil {
+					timer = time.NewTimer(authConvergeWindow)
+					converge = timer.C
+				}
+			}
+		case <-converge:
+			cancel()
+			return results
+		}
+	}
+	return results
 }
 
 func fetchSingleSource(ctx context.Context, client *http.Client, src MetadataSource, userAgent string, ts int64) (*Manifest, error) {
@@ -265,7 +304,7 @@ func fetchSingleSource(ctx context.Context, client *http.Client, src MetadataSou
 }
 
 func appendCacheBuster(rawURL string, ts int64) (string, error) {
-	if err := checkHTTPSURL(rawURL); err != nil {
+	if err := CheckHTTPSURL(rawURL); err != nil {
 		return "", err
 	}
 	u, err := url.Parse(rawURL)
@@ -301,22 +340,20 @@ func selectManifest(results []sourceResult) (*Manifest, error) {
 		}
 		return nil, errors.New("所有更新源均不可用")
 	}
+	chosen := valid[0]
 	if auth != nil {
-		if err := ensureConsistentVersion(auth.manifest, auth.version, valid); err != nil {
-			return nil, err
-		}
-		return auth.manifest, nil
-	}
-	best := valid[0]
-	for _, r := range valid[1:] {
-		if r.version.Compare(best.version) > 0 {
-			best = r
+		chosen = *auth
+	} else {
+		for _, r := range valid[1:] {
+			if r.version.Compare(chosen.version) > 0 {
+				chosen = r
+			}
 		}
 	}
-	if err := ensureConsistentVersion(best.manifest, best.version, valid); err != nil {
+	if err := ensureConsistentVersion(chosen.manifest, chosen.version, valid); err != nil {
 		return nil, err
 	}
-	return best.manifest, nil
+	return chosen.manifest, nil
 }
 
 func ensureConsistentVersion(base *Manifest, ver Semver, results []sourceResult) error {
@@ -336,7 +373,8 @@ func sameAssetHashes(a, b *Manifest) bool {
 		a.Assets.Portable.SHA256 == b.Assets.Portable.SHA256
 }
 
-func httpsOnlyClient(base *http.Client) *http.Client {
+// HTTPSOnlyClient 基于 base 返回只允许 HTTPS 重定向（且限制最大跳转次数）的 HTTP 客户端副本。
+func HTTPSOnlyClient(base *http.Client) *http.Client {
 	var c http.Client
 	if base != nil {
 		c = *base

@@ -62,6 +62,23 @@ func DefaultRoot() (string, error) {
 	return filepath.Join(programFiles, "Power Meter", "autostart"), nil
 }
 
+// ProtectedCopyExe 返回当前用户的受保护自启副本可执行文件路径；无法确定时返回空字符串。
+func ProtectedCopyExe() string {
+	root, err := DefaultRoot()
+	if err != nil {
+		return ""
+	}
+	sid, err := winapp.UserSID()
+	if err != nil {
+		return ""
+	}
+	c, err := newProtectedCopy(root, sid)
+	if err != nil {
+		return ""
+	}
+	return c.exe
+}
+
 // protectedCopy 表示单个用户的受保护副本：<root>\<SID>\PowerMeter.exe。
 type protectedCopy struct {
 	root string
