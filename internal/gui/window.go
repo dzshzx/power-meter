@@ -18,13 +18,17 @@ type Autostart struct {
 
 // Actions 定义窗口向外部发出的操作回调。app 负责执行并更新模型；nil 回调会被忽略。
 type Actions struct {
-	SetMode      func(meter.Mode)
-	SetPinned    func(bool)
-	Minimize     func()
-	Close        func()
-	SetAutostart func(bool)
-	SetLanguage  func(string)
-	Elevate      func()
+	SetMode       func(meter.Mode)
+	SetPinned     func(bool)
+	Minimize      func()
+	Close         func()
+	SetAutostart  func(bool)
+	SetLanguage   func(string)
+	Elevate       func()
+	CheckUpdate   func()
+	StartUpdate   func()
+	SkipUpdate    func()
+	DismissUpdate func()
 }
 
 // Model 表示窗口渲染所需的完整数据，包括功率计视图与周边应用状态。
@@ -45,6 +49,8 @@ type Model struct {
 	Actions          Actions
 	// SettingsOpen 控制设置浮层的显示与隐藏。
 	SettingsOpen bool
+	// Update 保存应用内自更新的展示状态。
+	Update Update
 }
 
 // notice 汇总提示卡片的展示文本，每条消息占一行；返回空字符串时隐藏卡片。
@@ -182,6 +188,9 @@ func Build(c *ui.Context, m *Model) {
 			footer(c, p, m)
 		})
 	})
+	if m.Update.DialogOpen {
+		updateDialog(c, p, m)
+	}
 }
 
 // panelShape 绘制主面板：带连续圆角的阴影、底色与细边线。
@@ -348,9 +357,9 @@ func notice(c *ui.Context, p *palette, m *Model, text string) {
 				Ellipsis("…").Grow(1).Shrink(1).Tooltip(text)
 		})
 		if m.offersElevation() {
-			link := ui.ButtonBase(c).Height(20).Margin(0, 0, 0, 22).AlignSelf(ui.Start).TextColor(p.accent).FocusRing(false)
+			link := ui.ButtonBase(c).Height(20).Margin(0, 0, 0, 22).AlignSelf(ui.Start).TextColor(p.accentText).FocusRing(false)
 			if link.Hovered() {
-				link.TextColor(withAlpha(p.accent, 0.75))
+				link.TextColor(withAlpha(p.accentText, 0.75))
 			}
 			link.Children(func() {
 				ui.Text(c, i18n.Get("以管理员身份重新启动")).Font(mediumFont).FontSize(captionSize).SingleLine()
@@ -370,6 +379,14 @@ func footer(c *ui.Context, p *palette, m *Model) {
 		}
 		ui.Spacer(c)
 		gear := iconButton(c, p, iconSettings, i18n.Get("设置"), m.SettingsOpen, false)
+		if m.Update.HasBadge {
+			gear.Children(func() {
+				ui.Column(c).Absolute().Top(4).Right(4).Size(8, 8).Draw(func(pt *ui.Painter, r ui.Rect) {
+					pt.Fill(r, p.page, 4)
+					pt.Fill(ui.Rect{X: r.X + 1.5, Y: r.Y + 1.5, W: r.W - 3, H: r.H - 3}, p.danger, 2.5)
+				})
+			})
+		}
 		if gear.Clicked() {
 			m.SettingsOpen = !m.SettingsOpen
 		}

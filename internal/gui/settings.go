@@ -36,6 +36,8 @@ func settings(c *ui.Context, p *palette, m *Model, anchor ui.Element) {
 		settingsDivider(c, p)
 		languageRow(c, p, m)
 		settingsDivider(c, p)
+		updateRow(c, p, m)
+		settingsDivider(c, p)
 		ui.Row(c).Height(settingsRow).Padding(0, groupPadding, 0, groupPadding).AlignItems(ui.Center).Children(func() {
 			label(c, i18n.Get("当前权限"), bodySize, p.ink)
 			ui.Spacer(c)
@@ -46,12 +48,12 @@ func settings(c *ui.Context, p *palette, m *Model, anchor ui.Element) {
 			label(c, i18n.Get(mode), bodySize, p.ink2)
 		})
 		if !m.Elevated {
-			restart := ui.ButtonBase(c).Height(36).Margin(4, groupPadding, 4, groupPadding).Radius(18).Justify(ui.Center).
-				AlignItems(ui.Center).Background(p.button).TextColor(p.accent).FocusRing(false)
+			restart := ui.ButtonBase(c).Height(38).Margin(6, groupPadding, 4, groupPadding).Radius(buttonRadius).Justify(ui.Center).
+				AlignItems(ui.Center).Background(p.accentSoft).TextColor(p.accentText).FocusRing(false)
 			if restart.Pressed() {
-				restart.Background(p.press)
+				restart.Background(p.accentSoft.Mix(p.ink, 0.08))
 			} else if restart.Hovered() {
-				restart.Background(p.button.Mix(p.ink, 0.04))
+				restart.Background(p.accentSoft.Mix(p.ink, 0.04))
 			}
 			restart.Children(func() {
 				ui.Icon(c, icon(iconShield, 1.75)).Size(15, 15).Margin(0, 6, 0, 0)
@@ -62,7 +64,11 @@ func settings(c *ui.Context, p *palette, m *Model, anchor ui.Element) {
 				m.Actions.Elevate()
 			}
 		}
-		label(c, i18n.Get("界面字体：MiSans"), captionSize, p.ink3).Margin(6, groupPadding, 8, groupPadding)
+		credit := i18n.Get("界面字体：MiSans")
+		if m.Update.CurrentVersion != "" {
+			credit = "v" + m.Update.CurrentVersion + " · " + credit
+		}
+		label(c, credit, captionSize, p.ink3).Margin(6, groupPadding, 8, groupPadding)
 	})
 }
 
@@ -89,7 +95,7 @@ func autostartRow(c *ui.Context, p *palette, m *Model) {
 	}
 }
 
-// switchTrack 绘制 COUI 风格的开关轨道（44×24 DIP）与滑块（18 DIP）。
+// switchTrack 绘制 Miuix 风格的开关轨道（46×26 DIP）与白色滑块（20 DIP）。
 func switchTrack(c *ui.Context, p *palette, on, enabled bool) {
 	track := p.switchOff
 	if on {
@@ -99,15 +105,15 @@ func switchTrack(c *ui.Context, p *palette, on, enabled bool) {
 	if !enabled {
 		opacity = 0.4
 	}
-	ui.Column(c).Size(44, 24).Opacity(opacity).Draw(func(pt *ui.Painter, r ui.Rect) {
+	ui.Column(c).Size(46, 26).Opacity(opacity).Draw(func(pt *ui.Painter, r ui.Rect) {
 		pt.Fill(r, track, r.H/2)
 		x := r.X + 3
 		if on {
-			x = r.X + r.W - 21
+			x = r.X + r.W - 23
 		}
-		thumb := ui.Rect{X: x, Y: r.Y + 3, W: 18, H: 18}
-		pt.Shadow(thumb, 9, 0, 1, 2.3, 0, argb(0x33000000))
-		pt.Fill(thumb, white, 9)
+		thumb := ui.Rect{X: x, Y: r.Y + 3, W: 20, H: 20}
+		pt.Shadow(thumb, 10, 0, 1, 2, 0, argb(0x28000000))
+		pt.Fill(thumb, white, 10)
 	})
 }
 

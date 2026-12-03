@@ -111,3 +111,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: go run ./tools/release publish -version "$VERSION" -assets "$RUNNER_TEMP/release-assets" -dry-run="$DRY_RUN"
+
+      # Probes candidate download mirrors and writes update.json to the orphan
+      # update-manifest branch (never touches master).
+      - name: Publish update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: go run ./tools/release manifest -version "$VERSION" -assets "$RUNNER_TEMP/release-assets" -dry-run="$DRY_RUN"

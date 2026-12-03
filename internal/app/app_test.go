@@ -1,6 +1,12 @@
 package app
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/dzshzx/power-meter/internal/gui"
+	"github.com/dzshzx/power-meter/internal/i18n"
+	"github.com/dzshzx/power-meter/internal/updater"
+)
 
 func TestFitTop(t *testing.T) {
 	cases := []struct{ y, wh, top, height, want int }{
@@ -28,5 +34,25 @@ func TestFitHeight(t *testing.T) {
 		if got := fitHeight(c.content, c.work); got != c.want {
 			t.Errorf("fitHeight(%d, %d) = %d, want %d", c.content, c.work, got, c.want)
 		}
+	}
+}
+
+func TestUpdateMenuLabelAndMapping(t *testing.T) {
+	_ = i18n.Select(i18n.Chinese)
+	a := &app{}
+	if got := a.updateMenuLabel(); got != "检查更新" {
+		t.Fatalf("got %q, want 检查更新", got)
+	}
+	a.model.Update = toGUIUpdate(updater.State{
+		CurrentVersion: "1.6.7",
+		Phase:          updater.PhaseAvailable,
+		HasBadge:       true,
+		LatestVersion:  "1.6.8",
+	})
+	if a.model.Update.Phase != gui.UpdateAvailable {
+		t.Fatalf("unexpected mapped phase: %v", a.model.Update.Phase)
+	}
+	if got := a.updateMenuLabel(); got != "检查更新（v1.6.8）" {
+		t.Fatalf("got %q, want 检查更新（v1.6.8）", got)
 	}
 }

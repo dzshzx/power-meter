@@ -26,6 +26,7 @@ const (
 	NoElevate          = "--no-elevate"
 	ElevationAttempted = "--elevation-attempted"
 	Autostart          = "--autostart"
+	Handoff            = "--handoff"
 )
 
 // Route 表示解析后的命令行路由。
@@ -70,11 +71,11 @@ func Parse(args []string) Route {
 	}
 	first := strings.ToLower(args[0])
 	switch first {
-	case NoElevate, ElevationAttempted, Autostart:
+	case NoElevate, ElevationAttempted, Autostart, Handoff:
 		r.Valid = len(args) == 1
 		r.SuppressElevation = true
 		r.StartHidden = first == Autostart
-		r.Handoff = first == ElevationAttempted
+		r.Handoff = first == ElevationAttempted || first == Handoff
 		return r
 	}
 	parse, ok := commands[first]

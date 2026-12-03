@@ -134,4 +134,10 @@ func TestAutostartRoutes(t *testing.T) {
 	if h := Parse([]string{"--elevation-attempted"}); !h.Handoff || h.StartHidden {
 		t.Error("the elevated child is marked as the handoff")
 	}
+	if h := Parse([]string{"--handoff"}); !h.Valid || h.Command != GUI || !h.Handoff || !h.SuppressElevation || h.StartHidden {
+		t.Errorf("handoff waits for old instance without requesting UAC: %+v", h)
+	}
+	if Parse([]string{"--handoff", "extra"}).Valid {
+		t.Error("handoff rejects extra arguments")
+	}
 }

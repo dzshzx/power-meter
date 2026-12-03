@@ -38,6 +38,9 @@ gh workflow run release.yml --ref master -f bump=patch
 4. `tools/release publish` 写运行摘要；非 dry_run 时依次：删掉同名的旧草稿 Release，建含全部
    发布文件的草稿，经 GitHub API 在该提交上打附注 tag `vX.Y.Z`（tag 已指向本提交就跳过，指向别的提交
    就失败），最后发布草稿；Release 说明写明 `source_commit`。
+5. `tools/release manifest` 生成并校验应用内自更新所需的 `update.json`（含版本号、UTC 发布时间、
+   更新说明、安装版与便携版的字节大小与 SHA-256、并发实测通过 SHA-256 的可用反代与 GitHub 官方兜底地址）；
+   非 dry_run 时经 GitHub API 原子写入独立的 `update-manifest` 分支，不触碰 `master`。
 
 ## 版本号
 
