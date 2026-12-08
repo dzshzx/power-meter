@@ -1,6 +1,6 @@
 # 发布
 
-> 本页说明怎样发版、版本号从哪里来、出错后怎么办，以及公开产物复验；项目概览与构建见仓根 `README.md`。
+> 本页说明怎样发版、版本号从哪里来、出错后怎么办，以及公开产物复查；项目概览与构建见仓根 `README.md`。
 
 日常改动完成相应本地验证后合入并快进同步 `master`。
 
@@ -61,9 +61,9 @@ gh workflow run release.yml --ref master -f bump=patch
   继续发布。不需要手工删 tag、删草稿或发布草稿。
 - 已发布的 tag 不移动、不删除、不复用；发布后才发现问题时向前修，修代码后发下一个 patch。
 
-## 公开产物复验
+## 公开产物复查
 
-Release 完成后，在 Windows 交互桌面上从本仓库 checkout 复验公开产物：
+Release 完成后，在 Windows 交互桌面上从本仓库 checkout 复查公开产物：
 
 ```sh
 go run ./tools/release verify -version X.Y.Z -out <空目录>

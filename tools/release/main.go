@@ -1,4 +1,4 @@
-// Command release 负责 Power Meter Windows 发布资产的打包、冒烟测试、发布与校验。
+// Command release 负责 Power Meter Windows 发布文件的打包、冒烟测试、发布与校验。
 // 直接运行程序文件的子命令在 Windows 上执行；next-version 与 publish 在 GitHub Actions 中执行。
 //
 //	release next-version -bump patch|minor|major -branch <default branch> [-dry-run]
