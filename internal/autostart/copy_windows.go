@@ -216,7 +216,7 @@ func (c protectedCopy) swapIn(s *staging) error {
 }
 
 // stage 在受保护副本旁写出由 Administrators 拥有的新文件（内容来自 source 文件
-// 或传入的 data），并校验落盘后的文件哈希。
+// 或传入的 data），并校验写入后的文件哈希。
 func (c protectedCopy) stage(source string, data []byte) (string, error) {
 	if data == nil {
 		var err error

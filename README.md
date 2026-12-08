@@ -86,7 +86,7 @@ PowerMeter.exe --power-probe report.txt 10
 | `--remove-autostart`                                      | 删除本程序的自启任务及受保护副本，供卸载器使用；不打开窗口或请求提权。失败退出码为 `1`；任务已删、副本需管理员权限删除时为 `3`；同名任务不属于本程序、已原样保留时为 `6`（本程序的自启与副本照常清理） |
 | `--sync-autostart`                                        | 供安装器升级时调用：已提权时刷新或删除受保护副本（成功为 `0`），普通权限只报告需要做什么：`3` 副本过期，`5` 副本已无任务使用；失败为 `1`                                                               |
 | `--power-probe <report.txt> [秒数=5]`                     | 逐源探测并写出各口径的采样报告                                                                                                                                                                         |
-| `--self-test <report.txt>`                                | 发布物冒烟自检（内嵌字体与模块、窗口与托盘绑定），通过退出码 0、失败 1；规则测试是 Go 测试，CI 与 `tools/release smoke` 都会跑                                                                         |
+| `--self-test <report.txt>`                                | 发布物冒烟测试（内嵌字体与模块、窗口与托盘绑定），通过退出码 0、失败 1；规则测试是 Go 测试，CI 与 `tools/release smoke` 都会跑                                                                         |
 | `--third-party-notices <out.txt>`                         | 导出内嵌的第三方许可声明全文                                                                                                                                                                           |
 | `--screenshot <out.png> [DPI]`                            | 渲染主窗口截图，默认按主显示器的 DPI（`tools/release smoke` 使用）                                                                                                                                     |
 | `--tray-preview <out.png> <瓦数> <charging\|discharging>` | 渲染托盘文字图标预览（`tools/release smoke` 使用）                                                                                                                                                     |
@@ -245,7 +245,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 用 shfmt 重排 Shell；`scripts/format.sh --check` 只检查。工具版本固定在脚本常量里
 （prettier 经 npx；shfmt 优先用本机同版本，否则经 uvx 或 pipx 取 PyPI 包 shfmt-py）。
 `third_party/`（上游许可证与按哈希固定的文件）、锁文件与 `dist/` 保持原字节，不参与重排。
-`scripts/format.sh --lint` 对同一份文件清单跑 shellcheck，并检查代码文件不超过 2000 行。
+`scripts/format.sh --lint` 对同一份文件清单运行 shellcheck，并检查代码文件不超过 2000 行。
 纯格式重排提交登记在 `.git-blame-ignore-revs`，本地可用
 `git config blame.ignoreRevsFile .git-blame-ignore-revs` 让 blame 跳过它们。
 
@@ -254,7 +254,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 日常改动完成相应本地验证后合入并快进同步 `master`。维护者用私有的 rollout 工具派发本仓 Release 工作流
 （等价于 `gh workflow run release.yml --ref master -f bump=patch [-f gate=true]`），它按已有 tag 算出新版本号，
 重新构建、验收并发布便携 EXE、当前用户安装包、第三方声明与对应源码包，每个发布文件都带 `.sha256` 校验文件。本地构建的版本是
-占位值 `0.0.0`。默认不跑检查，要跑时加 `-f gate=true`。版本档位、dry_run、检查开关、出错处理与公开产物复验见 `docs/release.md`。
+占位值 `0.0.0`。默认不跑检查，要跑时加 `-f gate=true`。版本档位、dry_run、检查开关、出错处理与公开产物复查见 `docs/release.md`。
 
 ## 项目结构
 
@@ -265,7 +265,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 ├── internal/      # 传感器、口径与显示规则、开机自启、界面、语言、设置等 Go 包
 ├── locales/       # 交给 mygo 的翻译：应用的中文名与安装包里的文字
 ├── installer/     # 安装包步骤（NSIS 片段）与应用图标
-├── tools/         # 取字体（fonts）与发布打包、冒烟测试、安装实测、复验（release）
+├── tools/         # 取字体（fonts）与发布打包、冒烟测试、安装实测、复查（release）
 ├── docs/          # 发布流程、测试验收与功率数据源研究记录
 ├── scripts/       # 检查与格式化
 ├── third_party/   # 内嵌模块、许可证、声明与对应源码

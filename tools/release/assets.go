@@ -44,7 +44,7 @@ func releaseAssets(version string) []string {
 	return names
 }
 
-// runPackage 将 mygo 构建产物整理为发布资产：便携版可执行文件、安装程序、
+// runPackage 将 mygo 构建产物整理为发布文件：便携版可执行文件、安装程序、
 // 导出的第三方许可声明以及 PawnIO 源码包，连同各自校验和文件一起写入空目录。
 func runPackage(args []string) error {
 	fs := flag.NewFlagSet("package", flag.ContinueOnError)
@@ -86,7 +86,7 @@ func runPackage(args []string) error {
 	return checkAssets(*out, *version)
 }
 
-// checkAssets 校验 dir 中是否恰好包含全部发布资产、所有校验和文件是否匹配，
+// checkAssets 校验 dir 中是否恰好包含全部发布文件、所有校验和文件是否匹配，
 // 以及源码包是否与指定的固定版本一致。
 func checkAssets(dir, version string) error {
 	entries, err := os.ReadDir(dir)
