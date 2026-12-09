@@ -26,4 +26,4 @@ Windows 主机上的 SSH 会话运行在 session 0，没有交互桌面，无法
 
 ## 任务分支流程
 
-手动 CI 针对已推送的任务分支运行，因此请先整理好提交再推送。CI 跑绿后，在 `worktree` 中运行 `wt land`：对已推送的分支，`wt land` 会将最新的 `origin/master` 合并进来而不改写已推送的提交，随后运行仓内合入前检查 `bash scripts/check.sh`，通过后快进推送到 `origin/master`。Windows 侧的验证即刚才通过的那次手动 CI。若合入前检查期间 `origin/master` 前进，`wt land` 会自动重跑。
+手动 CI 针对已推送的任务分支运行，因此请先整理好提交再推送。CI 跑绿后，在 `worktree` 中先运行 `wt check`，通过后运行 `wt land`：对已推送的分支，它们将最新的 `origin/master` 合并进来而不改写已推送的提交；`wt check` 运行仓内合入前检查 `bash scripts/check.sh`，`wt land` 把查过的改动快进推送到 `origin/master`。Windows 侧的验证即刚才通过的那次手动 CI。若推送时 `origin/master` 已前进，`wt land` 会自动重来。
