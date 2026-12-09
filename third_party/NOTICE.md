@@ -4,9 +4,7 @@ The Windows executable is a Go program. It statically links the Go standard
 library and the Go modules below, draws Lucide icon geometry and embeds the
 PawnIO `IntelMSR.bin` module. The complete licence text of each listed component
 follows this notice in the `--third-party-notices` export, the standalone
-release notice and the installed notice. The `third_party` package tests fail
-when a module linked into the executable is missing here, its
-licence text changed or its licence is not one this project accepts.
+release notice and the installed notice.
 The Go release and each module version appear in the component's heading in
 the export; the executable reads them from its own build information, so they
 are the versions it was built with.

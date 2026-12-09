@@ -29,48 +29,7 @@ GitHub 仓库为 `dzshzx/power-meter`（2026-09-28 由 `battery-charge-meter` �
 
 ## 功率口径
 
-- **整机输入功率（System Input Power）**：经由电脑充电口进入整机的瞬时功率，
-  近似由系统负载、电池端带符号净功率和机内转换损耗组成。
-- **电池端净功率（Net Battery Terminal Power）**：流经电池包端子的带符号功率；
-  正值表示充电，负值表示放电。
-- **CPU 包功率（CPU Package Power）**：处理器封装消耗的功率。
-- **平台功率（Platform Power）**：处理器加主板路由进该计数器的平台供电总功率，
-  不含电池充电功率。覆盖哪些供电轨由整机厂布线决定。
-- **系统负载功率（System Load Power）**：CPU、GPU、屏幕、主板和外设等内部组件
-  消耗的总功率；称为“主板功耗”会遗漏大量负载。
-- **墙端输入功率（Wall Input Power）**：充电器从插座取得的功率，还包含充电器自身损耗。
-
-近似功率平衡为：
-
-```text
-整机输入功率 ≈ 系统负载功率 + 电池端净功率（带符号） + 机内转换损耗
-```
-
-「整机用了多少电」在两种供电状态下是**两个不同的问题**，所以整机功率的
-标题会随状态切换。
-
-**用电池时**，充电口没有电流进来，输入功率恒为零，问它没有意义。有意义的是整机
-在消耗多少——而这一档是**实测**的：机器用的每一瓦都从电池端子流出，别无来源。
-
-```text
-系统负载功率 = 电池端放电功率                        （实测）
-```
-
-**接外部电源时**，才需要问充电器送进来多少。Windows 没有任何接口直接实测充电口
-边界的输入功率，只能估算：
-
-```text
-估算整机输入功率 = 平台功率 + 电池端净功率（带符号）  （估算）
-```
-
-平台功率取自 Intel Psys（`MSR_PLATFORM_ENERGY_STATUS`），Intel 明确该计数器不含
-电池充电功率，两项因此不重叠。电池项**带符号**：充电时为正；而适配器功率吃紧时
-电池会反过来放电补充负载，此时为负，输入功率相应低于平台功率。
-
-该估算仍缺少充电路径与转换损耗（典型 5%–10%），所以读数偏低。估算值带 `≈` 前缀
-并与实测值配色区分，不会当作实测输入功率。
-
-各指标的数据源探测在运行时进行；探测不到就显示不可用并给出原因，不会用适配器
+功率术语、各口径的边界与估算公式见 `GLOSSARY.md`。各指标的数据源探测在运行时进行；探测不到就显示不可用并给出原因，不会用适配器
 额定功率、PD 协商功率或电池功率顶替。可用 `--power-probe` 查看本机探测结果：
 
 ```text
@@ -92,7 +51,6 @@ PowerMeter.exe --power-probe report.txt 10
 | `--tray-preview <out.png> <瓦数> <charging\|discharging>` | 渲染托盘文字图标预览（`tools/release smoke` 使用）                                                                                                                                                     |
 
 诊断、自检和预览命令均不弹 UAC；需要探测 PawnIO 时，从已有管理员权限的终端运行。
-未知参数、缺失参数或非法组合以退出码 `2` 退出，不打开窗口。
 
 ## 显示模式与统计
 
@@ -211,7 +169,7 @@ EXE manifest 使用 `asInvoker`，由界面启动流程主动请求提权，因�
 ## 从源码构建
 
 程序用 Go 与 [mygo](https://github.com/egoist/mygo) 原生界面编写，只发 windows/amd64，可以在
-Linux 或 Windows 上交叉编译。Go 版本写在 `go.mod`，mygo 作为 `go tool` 固定在同一处。
+Linux 或 Windows 上交叉编译。
 
 ```sh
 go run ./tools/fonts                                   # 取 MiSans、按固定的 SHA-256 核对并裁剪（要发出去的构建必须先跑）
@@ -219,42 +177,15 @@ go tool mygo build -platform windows/amd64             # EXE 与安装包，输�
 go tool mygo build -platform windows/amd64 -skip-installer   # 只要 EXE
 ```
 
-MiSans 的许可不允许单独分发字体文件，所以字体不进仓库：`tools/fonts` 从小米官方的
-`MiSans.zip` 只取 Regular、Medium、Semibold 三个字重，核对固定的 SHA-256 后存在用户缓存目录
-（已有且一致时不再下载），再用 HarfBuzz 的 `hb-subset` 裁到界面会显示的字符：代码里的字符串、
-`locales/` 的文案，加上 ASCII、Latin-1 与常用标点。裁好的字体写进 `internal/fonts/misans/`
-（已忽略），构建时嵌入 EXE；界面之外的字（如 Windows 的报错原文）用系统字体显示。每次运行都按当前
-代码重新裁剪，所以需要 `hb-subset`（Ubuntu 上是 `libharfbuzz-bin`）；加了界面文字要重跑，
-否则 `go test ./tools/fonts` 会报出缺的字。没取字体也能编译和测试，
-这样检查与 CodeQL 只取决于提交、不联网；这种构建用系统字体绘制，`--self-test` 不通过，所以发不出去。
-安装包由 mygo 用 NSIS 生成，安装步骤在 `installer/installer.nsh`；构建需要 `makensis`。
-发版与 Windows 验证都在 Linux 上构建，Windows 只测试这份产物。应用图标源文件为 `installer/icon.png`。
-
-`bash scripts/check.sh` 是检查（Linux 上跑：格式、按 linux 与 windows 各跑一遍的 vet 与 staticcheck、
-Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执行文件冒烟测试与安装实测见
+Windows 上的测试、可执行文件冒烟测试与安装实测见
 `docs/testing/manual-ci.md`；真实电池状态、已安装驱动和管理员启动的本机实测见
 `docs/testing/host-acceptance.md`。窗口布局、界面语言与安装包的行为见
 `docs/testing/ui-localization.md`。界面改动先取字体，再用
 `POWERMETER_PREVIEW_DIR=<目录> go test -run TestPreviews ./internal/gui` 渲染全部状态的预览图。
 
-`dist/` 是本地构建目录，不纳入版本控制。
-
-### 格式化与检查
-
-`scripts/format.sh` 用 gofmt 重排 Go，用 prettier 重排 Markdown、YAML 与 JSON，
-用 shfmt 重排 Shell；`scripts/format.sh --check` 只检查。工具版本固定在脚本常量里
-（prettier 经 npx；shfmt 优先用本机同版本，否则经 uvx 或 pipx 取 PyPI 包 shfmt-py）。
-`third_party/`（上游许可证与按哈希固定的文件）、锁文件与 `dist/` 保持原字节，不参与重排。
-`scripts/format.sh --lint` 对同一份文件清单运行 shellcheck，并检查代码文件不超过 2000 行。
-纯格式重排提交登记在 `.git-blame-ignore-revs`，本地可用
-`git config blame.ignoreRevsFile .git-blame-ignore-revs` 让 blame 跳过它们。
-
 ## 发布
 
-日常改动完成相应本地验证后合入并快进同步 `master`。维护者用私有的 rollout 工具派发本仓 Release 工作流
-（等价于 `gh workflow run release.yml --ref master -f bump=patch [-f gate=true]`），它按已有 tag 算出新版本号，
-重新构建、验收并发布便携 EXE、当前用户安装包、第三方声明与对应源码包，每个发布文件都带 `.sha256` 校验文件。本地构建的版本是
-占位值 `0.0.0`。默认不跑检查，要跑时加 `-f gate=true`。版本档位、dry_run、检查开关、出错处理与公开产物复查见 `docs/release.md`。
+发版流程、版本号与出错处理见 `docs/release.md`。
 
 ## 项目结构
 

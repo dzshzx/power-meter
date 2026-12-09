@@ -25,7 +25,7 @@ Windows 自动化测试套件（Windows 上的 `go test`、`tools/release smoke`
 7. 使用临时测试账号从开发版副本启用登录自启。核对计划任务的可执行文件路径、所属用户、交互登录触发器及最高权限级别。显式运行该任务：程序须直接进入托盘且不再弹出 UAC；再次触发不得产生重复实例；纯电池供电不得阻止或中止任务。
 8. 关闭登录自启并核对该任务已删除。移动便携版位置后不得静默接管旧副本的任务注册；卸载清理不得误删指向其他可执行文件路径的任务。注意区分真实的重启/重新登录验收与手动触发计划任务。
 9. 在登录自启进托盘 1 分钟后、打开窗口时、以及重新隐藏回托盘后，分别查看任务管理器的「内存」列（专用工作集）：三次均须低于 30 MB。窗口圆角与阴影能透出下方桌面，点击阴影区域可穿透到下层窗口。
-   - 测量说明：任务管理器「内存」列对应专用工作集（Private Working Set），而非 Private Bytes。如需按内存区域拆解，可用 `VirtualQueryEx` 枚举并用 `QueryWorkingSetEx` 检查页的 `Valid` / `Shared` 位（Go 堆表现为连续的 4 MB 区域，DirectWrite 字体副本作为私有区域与字体大小相当，Intel GPU 驱动的 write-combined 分配保护属性为 `0x404`）。请将测试 EXE 放在独立目录（单实例锁按 EXE 路径区分）；`--autostart` 无 UAC 进托盘，`--no-elevate` 无 UAC 打开窗口。如需严格核对圆角透明效果，在显示窗口前先截取桌面，显示后再截取同一矩形并逐像素比对四角（仅凭肉眼容易被 Windows 11 的背景材质误导）。
+   - 测量说明：「内存」列是专用工作集（Private Working Set），不是 Private Bytes。按区域拆解可用 `VirtualQueryEx` 枚举、`QueryWorkingSetEx` 查 `Valid`/`Shared` 位（Go 堆为连续 4 MB 区域；DirectWrite 字体副本为与字体等大的私有区域；Intel GPU 驱动的 write-combined 分配保护属性为 `0x404`）。测试 EXE 放独立目录（单实例锁按 EXE 路径区分）。严格核对圆角透明：显示窗口前后截同一矩形逐像素比对四角，肉眼易被 Windows 11 背景材质误导。
 
 ## 目标笔记本实机确认记录
 
