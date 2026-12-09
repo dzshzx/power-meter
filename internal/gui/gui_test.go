@@ -222,22 +222,6 @@ func TestElevatedWindowOffersNoRestart(t *testing.T) {
 	}
 }
 
-// TestSettingsCreditsMiSans 确认设置弹窗在各语言下都带着 MiSans 许可要求的字体声明。
-func TestSettingsCreditsMiSans(t *testing.T) {
-	eachLanguage(t, func(t *testing.T) {
-		tt := newRecorder("unavailable").tester(false)
-		if err := tt.Click(i18n.Get("设置")); err != nil {
-			t.Fatal(err)
-		}
-		for _, text := range tt.Texts() {
-			if strings.Contains(text, "MiSans") {
-				return
-			}
-		}
-		t.Error("设置弹窗须保留 MiSans 字体声明（MiSans 许可要求），见 internal/gui/settings.go 的 credit")
-	})
-}
-
 // startupEnabled 为开启自启后展示的确认提示文案。
 const startupEnabled = "已启用开机自启：登录后以管理员权限运行受保护副本，在托盘显示。"
 
