@@ -19,7 +19,7 @@ gh workflow run release.yml --ref master -f bump=patch
   major（含 0.x→1.0）须先经维护者确认。内部重构、目录搬迁、删兼容层不算破坏性变更。
 - `dry_run`：默认 `false`。设为 `true` 时可在任意分支运行，完整构建和核对，但不打 tag、不发布；
   运行摘要列出将要发布的版本、源提交和各发布文件的 SHA-256。
-- `gate`：默认 `false`，不跑检查，直接构建、发布：每个提交合入时已过 `wt land` 的检查，手动触发的
+- `gate`：默认 `false`，不跑检查，直接构建、发布：每个提交合入前已过 `wt check` 的检查，手动触发的
   `Windows validation` 也跑全套。设为 `true`（`-f gate=true`）时先跑检查，没过就不发布。
 
 工作流依次：
