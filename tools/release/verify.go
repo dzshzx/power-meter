@@ -17,7 +17,7 @@ import (
 const releaseURL = "https://github.com/dzshzx/power-meter/releases/download/"
 
 // runVerify 下载已发布的版本并按用户视角进行核验：校验资产集合与校验和、
-// 检查可执行文件版本号及清单不请求提权、执行命令行冒烟测试，并核对发布的许可声明
+// 检查可执行文件版本号、执行命令行冒烟测试（含清单不请求提权），并核对发布的许可声明
 // 与程序导出的内容一致。最终在下载目录旁生成 verification.json 与窗口截图。
 func runVerify(args []string) error {
 	fs := flag.NewFlagSet("verify", flag.ContinueOnError)
@@ -50,7 +50,6 @@ func runVerify(args []string) error {
 		check func() error
 	}{
 		{"file version", func() error { return checkFileVersion(exe, *version) }},
-		{"no elevation in the manifest", func() error { return checkAsInvoker(exe) }},
 		{"command-line smoke", func() error { return smoke(exe, filepath.Join(*out, "smoke")) }},
 		{"published notices match the export", func() error {
 			return sameFile(filepath.Join(assets, noticesAsset), filepath.Join(*out, "smoke", "notices.txt"))
@@ -103,7 +102,7 @@ func checkAsInvoker(exe string) error {
 	}
 	for _, level := range []string{"requireAdministrator", "highestAvailable"} {
 		if bytes.Contains(data, []byte(level)) {
-			return fmt.Errorf("the manifest requests %s", level)
+			return fmt.Errorf("the manifest requests %s; keep asInvoker (no requestedExecutionLevel above it)", level)
 		}
 	}
 	return nil

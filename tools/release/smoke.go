@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-// runSmoke 运行已构建程序的各命令行入口，确保均不会弹出窗口或请求 UAC。
+// runSmoke 检查已构建程序的清单不请求提权，并运行它的各命令行入口，确保均不会弹出窗口或请求 UAC。
 func runSmoke(args []string) error {
 	fs := flag.NewFlagSet("smoke", flag.ContinueOnError)
 	exe := fs.String("exe", "", "PowerMeter.exe to test")
@@ -30,6 +30,7 @@ func smoke(exe, work string) error {
 		name  string
 		check func(exe, work string) error
 	}{
+		{"no elevation in the manifest", func(exe, _ string) error { return checkAsInvoker(exe) }},
 		{"invalid arguments exit 2", smokeInvalid},
 		{"third-party notices", smokeNotices},
 		{"power probe", smokeProbe},
