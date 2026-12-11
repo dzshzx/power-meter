@@ -65,7 +65,7 @@ jobs:
   # fails; off, it is skipped: every commit passed the gate at wt land.
   validate:
     needs: version
-    uses: ./.github/workflows/ci.yml
+    uses: ./.github/workflows/windows-validation.yml
     with:
       version: ${{ needs.version.outputs.version }}
       skip_gate: ${{ !inputs.gate }}

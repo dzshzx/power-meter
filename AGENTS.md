@@ -10,4 +10,4 @@
 - **内存上限（<30 MB）**：无论托盘常驻还是打开窗口，任务管理器「内存」列须低于 30 MB：走 CPU 绘制并经 `winapp.BlendPixels` 处理透明通道，首次显示时再创建窗口，隐藏时不请求帧渲染，图形不带侧边遮罩（由 `TestWindowHeap` 测试锁定）。
 - **字体**：MiSans 不入库；新增界面文案后须运行 `go run ./tools/fonts` 重新裁剪字集到 `internal/fonts/misans/`。无字集时仍可通过编译和常规测试，但 `--self-test` 会失败。设置弹窗须保留使用 MiSans 的声明。
 - **发布物**：便携 EXE 与每用户安装器同等对待，须保留可替换的 `IntelMSR.bin`、LGPL 许可与对应源码包，且每个发布文件附带 `.sha256` 文件。`dist/` 为生成目录，不入库。
-- **检查与发版**：合入前检查 `bash scripts/check.sh`。涉及依赖变更时，合入前须推分支并在 GitHub Actions 跑绿 `Windows validation`（`ci.yml`）。发版：`gh workflow run release.yml --ref master -f bump=patch`（升 `minor`/`major` 须维护者确认）。
+- **检查与发版**：合入前检查 `bash scripts/check.sh`。涉及依赖变更时，合入前须推分支并在 GitHub Actions 跑绿 `Windows validation`（`windows-validation.yml`）。发版：`gh workflow run release.yml --ref master -f bump=patch`（升 `minor`/`major` 须维护者确认）。

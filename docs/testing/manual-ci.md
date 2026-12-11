@@ -1,6 +1,6 @@
 # 手动 Windows CI
 
-Windows 专属检查仅在 Windows 环境下运行，包括 Windows 平台 Go 测试、真实开机自启测试、构建产物的冒烟测试以及安装器实测。`Windows validation` 工作流（`.github/workflows/ci.yml`）可手动触发，也可由 Release 工作流传入版本号调用；它会像本地构建一样，在装有 NSIS 和 HarfBuzz `hb-subset` 的 Linux 环境中先构建 EXE 与安装包：
+Windows 专属检查仅在 Windows 环境下运行，包括 Windows 平台 Go 测试、真实开机自启测试、构建产物的冒烟测试以及安装器实测。`Windows validation` 工作流（`.github/workflows/windows-validation.yml`）可手动触发，也可由 Release 工作流传入版本号调用；它会像本地构建一样，在装有 NSIS 和 HarfBuzz `hb-subset` 的 Linux 环境中先构建 EXE 与安装包：
 
 ```sh
 go run ./tools/fonts

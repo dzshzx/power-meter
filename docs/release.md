@@ -27,7 +27,7 @@ gh workflow run release.yml --ref master -f bump=patch
    提交上有纯 `vX.Y.Z` tag、且同名 Release 已发布，才算发过版，非 dry_run 直接失败并说明「这个
    提交已发过版」。提交上只有 tag、同名 Release 没有发布时，视为上次发版没做完，沿用这个版本继续
    发布，不再升档。否则算出新版本号（见下节）。这一步在检查之前。
-2. 调用 `Windows validation` 工作流（`.github/workflows/ci.yml`，做法见 `docs/testing/manual-ci.md`）：
+2. 调用 `Windows validation` 工作流（`.github/workflows/windows-validation.yml`，做法见 `docs/testing/manual-ci.md`）：
    在 Linux 上构建 EXE 与安装包，在 Windows 上对这两个文件跑冒烟测试和安装测试；`gate=true` 时还跑检查
    （`scripts/check.sh` 与 Windows 上的 Go 测试），没打开时传 `skip_gate` 跳过这两样。发版时它在构建命令上
    通过 `mygo build -version` 传入新版本号，不修改仓里的 `mygo.json`。
