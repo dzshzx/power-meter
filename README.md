@@ -226,28 +226,18 @@ MiSans 的许可不允许单独分发字体文件，所以字体不进仓库：`
 （已忽略），构建时嵌入 EXE；界面之外的字（如 Windows 的报错原文）用系统字体显示。每次运行都按当前
 代码重新裁剪，所以需要 `hb-subset`（Ubuntu 上是 `libharfbuzz-bin`）；加了界面文字要重跑，
 否则 `go test ./tools/fonts` 会报出缺的字。没取字体也能编译和测试，
-这样检查与 CodeQL 只取决于提交、不联网；这种构建用系统字体绘制，`--self-test` 不通过，所以发不出去。
+这样检查只取决于提交、不联网；这种构建用系统字体绘制，`--self-test` 不通过，所以发不出去。
 安装包由 mygo 用 NSIS 生成，安装步骤在 `installer/installer.nsh`；构建需要 `makensis`。
 发版与 Windows 验证都在 Linux 上构建，Windows 只测试这份产物。应用图标源文件为 `installer/icon.png`。
 
-`bash scripts/check.sh` 是检查（Linux 上跑：格式、按 linux 与 windows 各跑一遍的 vet 与 staticcheck、
-Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执行文件冒烟测试与安装实测见
+`bash scripts/check.sh` 是检查（Linux 上跑：gofmt 格式检查、按 linux 与 windows 各跑一遍的 vet 与 staticcheck、
+Go 测试）。Windows 上的测试、可执行文件冒烟测试与安装实测见
 `docs/testing/manual-ci.md`；真实电池状态、已安装驱动和管理员启动的本机实测见
 `docs/testing/host-acceptance.md`。窗口布局、界面语言与安装包的行为见
 `docs/testing/ui-localization.md`。界面改动先取字体，再用
 `POWERMETER_PREVIEW_DIR=<目录> go test -run TestPreviews ./internal/gui` 渲染全部状态的预览图。
 
 `dist/` 是本地构建目录，不纳入版本控制。
-
-### 格式化与检查
-
-`scripts/format.sh` 用 gofmt 重排 Go，用 prettier 重排 Markdown、YAML 与 JSON，
-用 shfmt 重排 Shell；`scripts/format.sh --check` 只检查。工具版本固定在脚本常量里
-（prettier 经 npx；shfmt 优先用本机同版本，否则经 uvx 或 pipx 取 PyPI 包 shfmt-py）。
-`third_party/`（上游许可证与按哈希固定的文件）、锁文件与 `dist/` 保持原字节，不参与重排。
-`scripts/format.sh --lint` 对同一份文件清单运行 shellcheck，并检查代码文件不超过 2000 行。
-纯格式重排提交登记在 `.git-blame-ignore-revs`，本地可用
-`git config blame.ignoreRevsFile .git-blame-ignore-revs` 让 blame 跳过它们。
 
 ## 发布
 
@@ -260,7 +250,7 @@ Go 测试、函数认知复杂度不超过 30）。Windows 上的测试、可执
 
 ```text
 .
-├── .github/       # 手动触发的 Windows 验证与 Release 工作流，推送到 master 时跑的 CodeQL 扫描
+├── .github/       # 手动触发的 Windows 验证与 Release 工作流
 ├── cmd/powermeter # 程序入口
 ├── internal/      # 传感器、口径与显示规则、开机自启、界面、语言、设置等 Go 包
 ├── locales/       # 交给 mygo 的翻译：应用的中文名与安装包里的文字
