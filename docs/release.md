@@ -6,8 +6,7 @@
 
 ## 发版
 
-发版只走 `.github/workflows/release.yml`：维护者用私有的 rollout 工具在 `master` 头提交上派发它并等运行结束，
-等价于：
+发版只走 `.github/workflows/release.yml`：维护者在 `master` 头提交上派发它：
 
 ```sh
 gh workflow run release.yml --ref master -f bump=patch
