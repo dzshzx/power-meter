@@ -63,17 +63,17 @@ func TestHiddenUpdatesStayOutOfSignalsUntilSync(t *testing.T) {
 	v1 := meter.NewSession(meter.WholeSystem).Render()
 	v2 := meter.NewSession(meter.Battery).Render()
 	init := gui.ModelInit{
-		View:         v1,
-		Mode:         meter.WholeSystem,
-		Pinned:       true,
-		Language:     i18n.Chinese,
-		SettingsOpen: true,
+		View:     v1,
+		Mode:     meter.WholeSystem,
+		Pinned:   true,
+		Language: i18n.Chinese,
 	}
 	a := &app{
 		session: meter.NewSession(meter.WholeSystem),
 		state:   init,
 		model:   gui.NewModel(init),
 	}
+	a.model.SettingsOpen.Set(true)
 
 	a.present(v2)
 	a.applyStartup(autostart.Status{On: true, Notice: "startup warning"})

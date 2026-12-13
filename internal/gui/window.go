@@ -53,8 +53,6 @@ type ModelInit struct {
 	// 无内容时为空字符串；两者均显示在视图诊断信息之前。
 	ElevationNotice string
 	StartupNotice   StartupNotice
-	// SettingsOpen 控制设置浮层的显示与隐藏。
-	SettingsOpen bool
 	// Update 保存应用内自更新的展示状态。
 	Update  Update
 	Actions Actions
@@ -87,10 +85,26 @@ func NewModel(init ModelInit) *Model {
 		Autostart:       ui.NewSignal(init.Autostart),
 		ElevationNotice: ui.NewSignal(init.ElevationNotice),
 		StartupNotice:   ui.NewSignal(init.StartupNotice),
-		SettingsOpen:    ui.NewSignal(init.SettingsOpen),
+		SettingsOpen:    ui.NewSignal(false),
 		Update:          ui.NewSignal(init.Update),
 		Actions:         init.Actions,
 	}
+}
+
+var emptyView = &meter.View{}
+
+func (m *Model) view() *meter.View {
+	if v := m.View.Get(); v != nil {
+		return v
+	}
+	return emptyView
+}
+
+func (m *Model) peekView() *meter.View {
+	if v := m.View.Peek(); v != nil {
+		return v
+	}
+	return emptyView
 }
 
 func (m *Model) tr(key string) func() string {
@@ -133,11 +147,6 @@ func (m *Model) notice() string {
 
 func confirmsOnlyFor(confirmed bool, elevNotice string, v *meter.View) bool {
 	return confirmed && elevNotice == "" && (v == nil || len(v.Diagnostics) == 0)
-}
-
-// confirmsOnly 判断提示卡片是否仅包含开机自启生效确认（此时不显示警告图标）。
-func (m *Model) confirmsOnly() bool {
-	return confirmsOnlyFor(m.StartupNotice.Peek().Confirmed, m.ElevationNotice.Peek(), m.View.Peek())
 }
 
 func offersElevationFor(elevated bool, elevNotice string, v *meter.View) bool {
@@ -408,26 +417,26 @@ func hero(m *Model) {
 		ui.Row().Style(s.Height(24), s.Align(s.Center), s.Gap(12)).Children(func() {
 			tabs(m)
 			ui.Spacer()
-			label(func() string { return m.View.Get().Title.Text }, captionSize, colors.ink2).Style(
+			label(func() string { return m.view().Title.Text }, captionSize, colors.ink2).Style(
 				s.Shrink(1),
 				s.Ellipsis("…"),
-			).Tooltip(func() string { return m.View.Get().Title.Tooltip })
+			).Tooltip(func() string { return m.view().Title.Tooltip })
 		})
 		ui.Column().Style(s.Margin(8, 0, 0, 0)).Children(func() {
 			figureText(
-				func() string { return m.View.Get().Headline.Text },
+				func() string { return m.view().Headline.Text },
 				headSize, 18, figureFont,
 				func() s.Color {
-					v := m.View.Get()
+					v := m.view()
 					return colors.tone(v.Headline.Tone, v.Accent)
 				},
-			).Tooltip(func() string { return m.View.Get().Headline.Tooltip })
+			).Tooltip(func() string { return m.view().Headline.Tooltip })
 		})
 		battery := func() ui.Element {
 			return label(func() string { return batteryLine(m.View.Get()) }, captionSize, colors.ink2).Style(
 				s.FontFeatures(tabular),
 			).Tooltip(func() string {
-				v := m.View.Get()
+				v := m.view()
 				m.Language.Get()
 				return v.VoltageCaption + " · " + v.CurrentCaption + " · " + i18n.Get("电池电量")
 			})
@@ -451,8 +460,8 @@ func hero(m *Model) {
 		ui.Column().Ref(&chartBox).Style(
 			s.Height(chartHeight),
 			s.Margin(14, 0, 0, 0),
-		).Tooltip(func() string { return m.View.Get().Trend.Tooltip }).Draw(func(pt *ui.Painter, r ui.Rect) {
-			view := m.View.Peek().Trend
+		).Tooltip(func() string { return m.view().Trend.Tooltip }).Draw(func(pt *ui.Painter, r ui.Rect) {
+			view := m.peekView().Trend
 			chart{view: &view}.draw(pt, r)
 		})
 		ui.Effect(func() {
@@ -463,17 +472,17 @@ func hero(m *Model) {
 		ui.Row().Style(s.Margin(statsGap, 0, 0, 0), s.Gap(16)).Children(func() {
 			statistic(
 				hm,
-				func() string { return m.View.Get().AverageCaption },
-				func() string { return m.View.Get().AverageValue },
-				func() meter.Tone { return m.View.Get().AverageTone },
-				func() string { return m.View.Get().AverageTooltip },
+				func() string { return m.view().AverageCaption },
+				func() string { return m.view().AverageValue },
+				func() meter.Tone { return m.view().AverageTone },
+				func() string { return m.view().AverageTooltip },
 			)
 			statistic(
 				hm,
-				func() string { return m.View.Get().PeakCaption },
-				func() string { return m.View.Get().PeakValue },
-				func() meter.Tone { return m.View.Get().PeakTone },
-				func() string { return m.View.Get().PeakTooltip },
+				func() string { return m.view().PeakCaption },
+				func() string { return m.view().PeakValue },
+				func() meter.Tone { return m.view().PeakTone },
+				func() string { return m.view().PeakTooltip },
 			)
 		})
 	})
@@ -482,20 +491,20 @@ func hero(m *Model) {
 // supply 绘制供电状态图标与文字：平时采用次级灰，仅传感器异常时显示红色。
 func supply(m *Model) {
 	color := func() s.Color {
-		if m.View.Get().Accent == power.AccentError {
+		if m.view().Accent == power.AccentError {
 			return colors.danger
 		}
 		return colors.ink2
 	}
 	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Shrink(1)).Tooltip(func() string {
-		return m.View.Get().Supply.Tooltip
+		return m.view().Supply.Tooltip
 	}).Children(func() {
-		ui.Show(func() bool { return supplyIconBody(m.View.Get().SupplyIcon) != "" }, func() {
+		ui.Show(func() bool { return supplyIconBody(m.view().SupplyIcon) != "" }, func() {
 			ui.Icon(func() *ui.SVG {
-				return icon(supplyIconBody(m.View.Get().SupplyIcon), 1.75)
+				return icon(supplyIconBody(m.view().SupplyIcon), 1.75)
 			}).Style(s.Size(14, 14), s.TextColor(color))
 		})
-		label(func() string { return m.View.Get().Supply.Text }, captionSize, color).Style(
+		label(func() string { return m.view().Supply.Text }, captionSize, color).Style(
 			s.Shrink(1),
 			s.Ellipsis("…"),
 		)
@@ -526,8 +535,8 @@ func rows(m *Model) {
 	dataRow := func(idx int, whole bool) {
 		var name, tip func() string
 		if whole {
-			name = func() string { return m.View.Get().WholeCaption }
-			tip = func() string { return m.View.Get().WholeCaptionTooltip }
+			name = func() string { return m.view().WholeCaption }
+			tip = func() string { return m.view().WholeCaptionTooltip }
 		} else {
 			name = m.tr(staticKeys[idx])
 			tip = func() string { return "" }
@@ -536,13 +545,13 @@ func rows(m *Model) {
 			label(name, bodySize, colors.ink).Style(s.Shrink(1), s.Ellipsis("…")).Tooltip(tip)
 			ui.Spacer()
 			figureText(
-				func() string { return m.View.Get().Rows[idx].Text },
+				func() string { return m.view().Rows[idx].Text },
 				bodySize, captionSize, mediumFont,
 				func() s.Color {
-					v := m.View.Get()
+					v := m.view()
 					return colors.tone(v.Rows[idx].Tone, v.Accent)
 				},
-			).Tooltip(func() string { return m.View.Get().Rows[idx].Tooltip })
+			).Tooltip(func() string { return m.view().Rows[idx].Tooltip })
 		})
 	}
 	group().Style(s.Padding(0, groupPadding, 0, groupPadding)).Children(func() {
@@ -629,9 +638,9 @@ func footer(m *Model) {
 		s.Align(s.Center),
 		s.Gap(6),
 	).Children(func() {
-		ui.Show(func() bool { return m.View.Get().Updated != "" }, func() {
+		ui.Show(func() bool { return m.view().Updated != "" }, func() {
 			label(m.tr("更新于"), captionSize, colors.ink3)
-			label(func() string { return m.View.Get().Updated }, captionSize, colors.ink3).Style(s.FontFeatures(tabular))
+			label(func() string { return m.view().Updated }, captionSize, colors.ink3).Style(s.FontFeatures(tabular))
 		})
 		ui.Spacer()
 		gear := iconButton(iconSettings, m.tr("设置"), m.SettingsOpen, false).OnClick(func() {
