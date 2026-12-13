@@ -29,10 +29,7 @@ func AllowTaskbarCreated() error {
 		return err
 	}
 	if ok, _, callErr := procChangeWindowMsgFilter.Call(uintptr(msg), msgfltAdd); ok == 0 {
-		if errno, isErrno := callErr.(syscall.Errno); isErrno && errno != 0 {
-			return fmt.Errorf("ChangeWindowMessageFilter(%s): %w", taskbarCreatedMessage, errno)
-		}
-		return fmt.Errorf("ChangeWindowMessageFilter(%s) failed", taskbarCreatedMessage)
+		return win32CallError("ChangeWindowMessageFilter", taskbarCreatedMessage, callErr)
 	}
 	return nil
 }
@@ -44,10 +41,14 @@ func registerWindowMessage(name string) (uint32, error) {
 	}
 	msg, _, callErr := procRegisterWindowMsg.Call(uintptr(unsafe.Pointer(p)))
 	if msg == 0 {
-		if errno, isErrno := callErr.(syscall.Errno); isErrno && errno != 0 {
-			return 0, fmt.Errorf("RegisterWindowMessageW(%s): %w", name, errno)
-		}
-		return 0, fmt.Errorf("RegisterWindowMessageW(%s) failed", name)
+		return 0, win32CallError("RegisterWindowMessageW", name, callErr)
 	}
 	return uint32(msg), nil
+}
+
+func win32CallError(op, arg string, callErr error) error {
+	if errno, isErrno := callErr.(syscall.Errno); isErrno && errno != 0 {
+		return fmt.Errorf("%s(%s): %w", op, arg, errno)
+	}
+	return fmt.Errorf("%s(%s) failed", op, arg)
 }
