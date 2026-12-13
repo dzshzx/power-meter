@@ -13,20 +13,19 @@ import (
 func TestWindowHeap(t *testing.T) {
 	before := liveHeap()
 	r := previewRecorder("settings")
-	tt := r.tester(false)
+	tt := r.tester()
+	defer tt.Close()
 	tt.SetScale(1.75)
-	tt.Frame()
 	grown := float64(liveHeap()-before) / (1 << 20)
 	t.Logf("the window keeps %.1f MB", grown)
 	if grown > 4 {
 		t.Fatalf("drawing the window keeps %.1f MB of the Go heap", grown)
 	}
-	runtime.KeepAlive(tt)
 }
 
-func liveHeap() uint64 {
+func liveHeap() int64 {
 	runtime.GC()
 	s := []metrics.Sample{{Name: "/gc/heap/live:bytes"}}
 	metrics.Read(s)
-	return s[0].Value.Uint64()
+	return int64(s[0].Value.Uint64())
 }

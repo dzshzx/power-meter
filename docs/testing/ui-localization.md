@@ -26,12 +26,17 @@
 
 ## 预览与验证
 
+常规测试直接检查读数、按钮操作、布局和托盘图标。需要判断外观时，只生成并查看受改动影响的场景。以下命令只生成中文充电界面在浅色主题、175% 缩放下的预览。
+
 ```sh
 go run ./tools/fonts
-POWERMETER_PREVIEW_DIR=<dir> go test -run TestPreviews ./internal/gui
+dir="$(mktemp -d)"
+POWERMETER_PREVIEW_DIR="$dir" go test -count=1 -run '^TestPreviews$/^zh-CN$/^charging-light-175$' ./internal/gui
 ```
 
-上述命令会渲染全部预设状态（启动中、预热中、早期采样、充电、空闲、放电、电池补充、不可用以及设置弹层）在中英文、浅色与深色、100% 与 175% 缩放下的窗口图，以及各状态托盘图标。预览使用确定性的模拟读数，不依赖真实笔记本，在 Linux 上拉取字体后即可运行。视觉审查须覆盖 175% 缩放下中英文、浅深色的全部预览图。在 Windows 上，`PowerMeter.exe --screenshot` 和 `--tray-preview` 通过真实程序渲染，`tools/release smoke` 会执行这两项检查。
+输出为 `$dir/zh-CN-charging-light-175.png`。按需替换语言（`zh-CN`、`en`）、场景（见 `fixture_test.go` 的 `scenarios` 和 `gui_test.go` 的 `previewRecorder`）、主题（`light`、`dark`）与缩放（`100`、`175`）。用 `-run '^TestPreviews$/^icons$'` 查看托盘和应用图标。只有需要对照所有组合时才用 `-run '^TestPreviews$'`。
+
+预览使用模拟读数。发布冒烟测试用实际 EXE 离屏绘制，检查图像尺寸和内容，真实桌面缩放与点击穿透见 [实机验收](host-acceptance.md)。
 
 ## 安装包
 
