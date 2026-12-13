@@ -16,7 +16,7 @@ on:
         type: boolean
         default: false
       gate:
-        description: 跑全量检查；默认不跑，合入前检查与每晚 CI 已查过
+        description: 额外运行 Linux 合入检查和 Windows Go 测试
         type: boolean
         default: false
 
