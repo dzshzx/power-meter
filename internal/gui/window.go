@@ -2,6 +2,7 @@ package gui
 
 import (
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/power-meter/internal/i18n"
 	"github.com/dzshzx/power-meter/internal/meter"
@@ -67,7 +68,6 @@ type modelState struct {
 	view            *ui.Signal[*meter.View]
 	mode            *ui.Signal[meter.Mode]
 	pinned          *ui.Signal[bool]
-	elevated        *ui.Signal[bool]
 	language        *ui.Signal[string]
 	autostart       *ui.Signal[Autostart]
 	elevationNotice *ui.Signal[string]
@@ -85,7 +85,6 @@ func (m *Model) signals() *modelState {
 		view:            ui.NewSignal(m.View),
 		mode:            ui.NewSignal(m.Mode),
 		pinned:          ui.NewSignal(m.Pinned),
-		elevated:        ui.NewSignal(m.Elevated),
 		language:        ui.NewSignal(m.Language),
 		autostart:       ui.NewSignal(m.Autostart),
 		elevationNotice: ui.NewSignal(m.ElevationNotice),
@@ -122,13 +121,6 @@ func (m *Model) SetPinned(on bool) {
 	m.Pinned = on
 	if m.state != nil {
 		m.state.pinned.Set(on)
-	}
-}
-
-func (m *Model) SetElevated(on bool) {
-	m.Elevated = on
-	if m.state != nil {
-		m.state.elevated.Set(on)
 	}
 }
 
@@ -175,7 +167,7 @@ func (m *Model) SetUpdate(u Update) {
 	}
 }
 
-// Sync 将 Model 导出字段的最新快照同步到内部信号，供测试直接修改字段后刷新帧使用。
+// Sync 将 Model 导出字段的最新快照同步到内部信号，供隐藏窗口重新显示时批量追平状态。
 func (m *Model) Sync() {
 	if m.state == nil {
 		return
@@ -183,7 +175,6 @@ func (m *Model) Sync() {
 	m.state.view.Set(m.View)
 	m.state.mode.Set(m.Mode)
 	m.state.pinned.Set(m.Pinned)
-	m.state.elevated.Set(m.Elevated)
 	m.state.language.Set(m.Language)
 	m.state.autostart.Set(m.Autostart)
 	m.state.elevationNotice.Set(m.ElevationNotice)
@@ -197,13 +188,25 @@ func noticeFor(elev, startup string, v *meter.View) string {
 	if v != nil {
 		diag = v.Diagnostics
 	}
-	var lines []string
-	for _, line := range append([]string{elev, startup}, diag...) {
-		if line != "" {
-			lines = append(lines, i18n.Diagnostic(line))
-		}
+	if elev == "" && startup == "" && len(diag) == 0 {
+		return ""
 	}
-	return strings.Join(lines, "\n")
+	var b strings.Builder
+	add := func(line string) {
+		if line == "" {
+			return
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(i18n.Diagnostic(line))
+	}
+	add(elev)
+	add(startup)
+	for _, line := range diag {
+		add(line)
+	}
+	return b.String()
 }
 
 // notice 汇总提示卡片的展示文本，每条消息占一行；返回空字符串时隐藏卡片。
@@ -211,14 +214,22 @@ func (m *Model) notice() string {
 	return noticeFor(m.ElevationNotice, m.StartupNotice, m.View)
 }
 
+func confirmsOnlyFor(confirmed bool, elevNotice string, v *meter.View) bool {
+	return confirmed && elevNotice == "" && (v == nil || len(v.Diagnostics) == 0)
+}
+
 // confirmsOnly 判断提示卡片是否仅包含开机自启生效确认（此时不显示警告图标）。
 func (m *Model) confirmsOnly() bool {
-	return m.StartupConfirmed && m.ElevationNotice == "" && (m.View == nil || len(m.View.Diagnostics) == 0)
+	return confirmsOnlyFor(m.StartupConfirmed, m.ElevationNotice, m.View)
+}
+
+func offersElevationFor(elevated bool, elevNotice string, v *meter.View) bool {
+	return !elevated && ((v != nil && v.ElevationHelps) || elevNotice != "")
 }
 
 // offersElevation 判断当前是否未提权且提权有助于获取平台功率等指标。
 func (m *Model) offersElevation() bool {
-	return !m.Elevated && ((m.View != nil && m.View.ElevationHelps) || m.ElevationNotice != "")
+	return offersElevationFor(m.Elevated, m.ElevationNotice, m.View)
 }
 
 // 固定区块高度：窗口高度由各固定区块与行间并排测算结果（heroLayout）直接算出，
@@ -260,17 +271,46 @@ func layoutFor(v *meter.View) heroLayout {
 	}
 }
 
-// textWidth 计算单行文本 s 在指定字体与字号下的排版宽度。
-func textWidth(s, family string, size float32) float32 {
+type textWidthKey struct {
+	text, family string
+	size         float32
+}
+
+var textWidthCache struct {
+	sync.Mutex
+	m map[textWidthKey]float32
+}
+
+// textWidth 计算单行文本 text 在指定字体与字号下的排版宽度，带进程级有界缓存。
+func textWidth(text, family string, size float32) float32 {
+	if text == "" {
+		return 0
+	}
+	key := textWidthKey{text: text, family: family, size: size}
+	textWidthCache.Lock()
+	if w, ok := textWidthCache.m[key]; ok {
+		textWidthCache.Unlock()
+		return w
+	}
+	textWidthCache.Unlock()
+
 	var w float32
-	for _, g := range ui.Shape(s, ui.Font{Family: family, Size: size, Features: tabular}) {
+	for _, g := range ui.Shape(text, ui.Font{Family: family, Size: size, Features: tabular}) {
 		w = max(w, g.X+g.Advance)
 	}
+	textWidthCache.Lock()
+	if textWidthCache.m == nil {
+		textWidthCache.m = make(map[textWidthKey]float32, 64)
+	} else if len(textWidthCache.m) >= 256 {
+		clear(textWidthCache.m)
+	}
+	textWidthCache.m[key] = w
+	textWidthCache.Unlock()
 	return w
 }
 
 func batteryLine(v *meter.View) string {
-	return strings.Join([]string{v.Voltage, v.Current, v.Percentage}, " · ")
+	return v.Voltage + " · " + v.Current + " · " + v.Percentage
 }
 
 // heroHeight 计算视图 v 对应的主卡片高度。
@@ -320,6 +360,11 @@ func Build(m *Model) {
 	ensureFonts()
 	ui.Current().SetThemes(lightUITheme, darkUITheme)
 	ms := m.signals()
+	ui.OnCleanup(func() {
+		if m.state == ms {
+			m.state = nil
+		}
+	})
 	ui.Watch(ms.settingsOpen.Get, func(open, _ bool) {
 		m.SettingsOpen = open
 	})
@@ -328,11 +373,10 @@ func Build(m *Model) {
 		return noticeFor(ms.elevationNotice.Get(), ms.startupNotice.Get().text, ms.view.Get())
 	})
 	offersElev := ui.NewMemo(func() bool {
-		return !ms.elevated.Get() && (ms.view.Get().ElevationHelps || ms.elevationNotice.Get() != "")
+		return offersElevationFor(ms.m.Elevated, ms.elevationNotice.Get(), ms.view.Get())
 	})
 	confirmsOnly := ui.NewMemo(func() bool {
-		v := ms.view.Get()
-		return ms.startupNotice.Get().confirmed && ms.elevationNotice.Get() == "" && (v == nil || len(v.Diagnostics) == 0)
+		return confirmsOnlyFor(ms.startupNotice.Get().confirmed, ms.elevationNotice.Get(), ms.view.Get())
 	})
 	ui.Column().Style(
 		s.Size(s.Fill, s.Fill),
@@ -413,13 +457,14 @@ func tabs(ms *modelState) {
 	ui.Watch(ms.mode.Get, func(mode, _ meter.Mode) {
 		selected.Set(int(mode))
 	})
-	ui.Watch(selected.Get, func(idx, _ int) {
-		if next := meter.Mode(idx); next != ms.mode.Peek() && ms.m.Actions.SetMode != nil {
-			ms.m.Actions.SetMode(next)
-		}
-	})
 	parts := ui.SegmentedBase(selected)
-	parts.Group.Style(s.Gap(16), s.Align(s.Center)).Label(ms.tr("功率显示口径")).Children(func() {
+	parts.Group.Style(s.Gap(16), s.Align(s.Center)).Label(ms.tr("功率显示口径")).OnChange(func() {
+		next := meter.Mode(selected.Peek())
+		selected.Set(int(ms.mode.Peek()))
+		if fn := ms.m.Actions.SetMode; fn != nil {
+			fn(next)
+		}
+	}).Children(func() {
 		for _, key := range []string{"整机功率", "电池端"} {
 			parts.Segment().Style(
 				s.TextColor(colors.ink3),
@@ -494,7 +539,7 @@ func hero(ms *modelState) {
 			s.Margin(14, 0, 0, 0),
 		).Tooltip(func() string { return ms.view.Get().Trend.Tooltip }).Draw(func(pt *ui.Painter, r ui.Rect) {
 			view := ms.view.Peek().Trend
-			chart{p: paletteFor(pt.Theme().Dark), view: &view}.draw(pt, r)
+			chart{view: &view}.draw(pt, r)
 		})
 		ui.Effect(func() {
 			ms.view.Get()
@@ -543,17 +588,16 @@ func supply(ms *modelState) {
 	})
 }
 
+var statsStackStyle = s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Gap(2))
+
 // statistic 绘制占半宽的统计项（标题与数值）：放得下时同行基线对齐，否则上下堆叠。
 func statistic(hm *ui.Memo[heroLayout], caption, value func() string, tone func() meter.Tone, tooltip func() string) {
-	ui.Column().Style(
+	ui.Row().Style(
 		s.Grow(1),
 		s.Basis(0),
-		s.Dynamic(func() s.Attr {
-			if hm.Get().stackStats {
-				return s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Gap(2))
-			}
-			return s.Of(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(8))
-		}),
+		s.Align(s.Baseline),
+		s.Gap(8),
+		s.When(func() bool { return hm.Get().stackStats }, statsStackStyle),
 	).Tooltip(tooltip).Children(func() {
 		label(caption, captionSize, colors.ink2).Style(s.Ellipsis("…"))
 		figureText(value, 15, captionSize, mediumFont, func() s.Color {

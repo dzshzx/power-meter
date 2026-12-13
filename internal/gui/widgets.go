@@ -77,8 +77,6 @@ func iconButton[V ui.StringValue, B ui.BoolValue](body string, name V, on B, clo
 	b := ui.ButtonBase().Style(
 		s.Size(size, size),
 		s.Radius(size/2),
-		s.Justify(s.Center),
-		s.Align(s.Center),
 		s.TextColor(colors.ink2),
 	).Label(name).Tooltip(name).FocusRing(false)
 	if closeBtn {

@@ -80,39 +80,39 @@ func updateRow(ms *modelState) {
 				badgeDot(colors.danger).Style(s.Margin(0, 0, 0, 6))
 			})
 			ui.Spacer()
+			status := ui.NewMemo(func() updateStatus {
+				ms.language.Get()
+				return updateRowStatus(ms.update.Get())
+			})
 			ui.Row().Style(s.MinWidth(72), s.Justify(s.End), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string {
-					ms.language.Get()
-					text, _ := updateRowStatus(ms.update.Get())
-					return text
-				}).Style(
-					s.Font(textFont),
-					s.FontSize(captionSize),
-					s.TextColor(func() s.Color {
-						_, color := updateRowStatus(ms.update.Get())
-						return color
-					}),
-					s.FontFeatures(tabular),
-					s.SingleLine(true),
-				)
+				label(
+					func() string { return status.Get().text },
+					captionSize,
+					func() s.Color { return status.Get().color },
+				).Style(s.FontFeatures(tabular))
 			})
 		})
 }
 
-func updateRowStatus(u Update) (string, s.Color) {
+type updateStatus struct {
+	text  string
+	color s.Color
+}
+
+func updateRowStatus(u Update) updateStatus {
 	switch {
 	case u.Phase == UpdateChecking:
-		return i18n.Get("检查中…"), colors.ink2
+		return updateStatus{i18n.Get("检查中…"), colors.ink2}
 	case u.Phase == UpdateError:
-		return i18n.Get("检查失败"), colors.danger
+		return updateStatus{i18n.Get("检查失败"), colors.danger}
 	case u.HasBadge && u.LatestVersion != "":
-		return "v" + u.LatestVersion, colors.accentText
+		return updateStatus{"v" + u.LatestVersion, colors.accentText}
 	case u.Phase == UpdateUpToDate:
-		return i18n.Get("已是最新"), colors.ink2
+		return updateStatus{i18n.Get("已是最新"), colors.ink2}
 	case u.CurrentVersion != "":
-		return "v" + u.CurrentVersion, colors.ink3
+		return updateStatus{"v" + u.CurrentVersion, colors.ink3}
 	default:
-		return "", colors.ink3
+		return updateStatus{"", colors.ink3}
 	}
 }
 
@@ -128,10 +128,7 @@ func updateDialog(ms *modelState) {
 	ui.Overlay(func() {
 		ui.Column().Style(
 			s.Position(s.Absolute),
-			s.Left(shadowSide),
-			s.Top(shadowTop),
-			s.Right(shadowSide),
-			s.Bottom(shadowBottom),
+			s.Insets(shadowTop, shadowSide, shadowBottom),
 			s.Justify(s.Center),
 			s.Align(s.Center),
 			s.Padding(16),
@@ -222,15 +219,13 @@ func updatePrimaryButton(ms *modelState) {
 	ui.ButtonBase().Ref(&btn).Style(
 		s.Height(42),
 		s.Radius(buttonRadius),
-		s.Justify(s.Center),
-		s.Align(s.Center),
 		s.Background(colors.accent),
 		s.TextColor(white),
 		s.Hover(s.Background(primaryHover)),
 		s.Pressed(s.Background(primaryPress)),
 		s.Disabled(s.Background(colors.accentSoft)),
 	).Disabled(busy).DimDisabled(false).FocusRing(false).Label(text).OnClick(func() {
-		if !ms.update.Peek().Busy() && ms.m.Actions.StartUpdate != nil {
+		if ms.m.Actions.StartUpdate != nil {
 			ms.m.Actions.StartUpdate()
 		}
 	}).Draw(func(pt *ui.Painter, r ui.Rect) {
@@ -286,16 +281,8 @@ func updatePrimaryText(u Update) string {
 func updateSecondaryRow(ms *modelState) {
 	busy := func() bool { return ms.update.Get().Busy() }
 	ui.Row().Style(s.Height(38), s.Gap(10)).Children(func() {
-		secondaryAction(ms.tr("跳过此版本"), busy, func() {
-			if fn := ms.m.Actions.SkipUpdate; fn != nil {
-				fn()
-			}
-		})
-		secondaryAction(ms.tr("稍后"), busy, func() {
-			if fn := ms.m.Actions.DismissUpdate; fn != nil {
-				fn()
-			}
-		})
+		secondaryAction(ms.tr("跳过此版本"), busy, ms.m.Actions.SkipUpdate)
+		secondaryAction(ms.tr("稍后"), busy, ms.m.Actions.DismissUpdate)
 	})
 }
 
@@ -305,15 +292,13 @@ func secondaryAction(text func() string, disabled func() bool, onClick func()) {
 		s.Basis(0),
 		s.Height(38),
 		s.Radius(buttonRadius),
-		s.Justify(s.Center),
-		s.Align(s.Center),
 		s.Background(colors.button),
 		s.TextColor(colors.ink),
 		s.Hover(s.Background(secondaryHover)),
 		s.Pressed(s.Background(secondaryPress)),
 		s.Disabled(s.Background(secondaryDisabledBg), s.TextColor(colors.ink3)),
 	).Disabled(disabled).DimDisabled(false).FocusRing(false).Label(text).OnClick(func() {
-		if !disabled() && onClick != nil {
+		if onClick != nil {
 			onClick()
 		}
 	}).Children(func() {

@@ -12,8 +12,14 @@ const (
 )
 
 var (
-	elevateHover = colors.accentSoft.Mix(colors.ink, 0.04)
-	elevatePress = colors.accentSoft.Mix(colors.ink, 0.08)
+	elevateHover    = colors.accentSoft.Mix(colors.ink, 0.04)
+	elevatePress    = colors.accentSoft.Mix(colors.ink, 0.08)
+	popupPanelStyle = s.Of(
+		s.Radius(groupRadius),
+		s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: colors.shadow}),
+		s.Font(textFont),
+		s.TextColor(colors.ink),
+	)
 )
 
 // languages 列出可选语言：跟随系统，以及各自母语名称的语言选项。
@@ -38,10 +44,7 @@ func settings(ms *modelState, anchor ui.Element) {
 		panel.Style(
 			s.Width(settingsWidth),
 			s.Padding(4, 0, 4, 0),
-			s.Radius(groupRadius),
-			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: colors.shadow}),
-			s.Font(textFont),
-			s.TextColor(colors.ink),
+			popupPanelStyle,
 		).Draw(outlined(colors.popup, colors.border, groupRadius))
 		autostartRow(ms)
 		settingsDivider()
@@ -58,19 +61,17 @@ func settings(ms *modelState, anchor ui.Element) {
 			ui.Spacer()
 			label(func() string {
 				ms.language.Get()
-				if ms.elevated.Get() {
+				if ms.m.Elevated {
 					return i18n.Get("管理员模式")
 				}
 				return i18n.Get("普通模式")
 			}, bodySize, colors.ink2)
 		})
-		ui.Show(func() bool { return !ms.elevated.Get() }, func() {
+		if !ms.m.Elevated {
 			ui.ButtonBase().Style(
 				s.Height(38),
 				s.Margin(6, groupPadding, 4, groupPadding),
 				s.Radius(buttonRadius),
-				s.Justify(s.Center),
-				s.Align(s.Center),
 				s.Background(colors.accentSoft),
 				s.TextColor(colors.accentText),
 				s.Hover(s.Background(elevateHover)),
@@ -88,7 +89,7 @@ func settings(ms *modelState, anchor ui.Element) {
 					s.SingleLine(true),
 				)
 			})
-		})
+		}
 		label(func() string {
 			ms.language.Get()
 			credit := i18n.Get("界面字体：MiSans")
@@ -109,12 +110,6 @@ func autostartRow(ms *modelState) {
 	ui.Watch(ms.autostart.Get, func(a, _ Autostart) {
 		on.Set(a.Checked)
 	})
-	ui.Watch(on.Get, func(next, _ bool) {
-		cur := ms.autostart.Peek()
-		if cur.Enabled && next != cur.Checked && ms.m.Actions.SetAutostart != nil {
-			ms.m.Actions.SetAutostart(next)
-		}
-	})
 	ui.SwitchBase(on).Style(
 		s.Height(settingsRow),
 		s.Padding(0, groupPadding, 0, groupPadding),
@@ -123,6 +118,13 @@ func autostartRow(ms *modelState) {
 		FocusRing(false).
 		Tooltip(func() string { return ms.autostart.Get().Tooltip }).
 		Label(ms.tr("开机自启")).
+		OnChange(func() {
+			next := on.Peek()
+			on.Set(ms.autostart.Peek().Checked)
+			if fn := ms.m.Actions.SetAutostart; fn != nil {
+				fn(next)
+			}
+		}).
 		Children(func() {
 			label(ms.tr("开机自启"), bodySize, func() s.Color {
 				if !ms.autostart.Get().Enabled {
@@ -172,11 +174,6 @@ func languageRow(ms *modelState) {
 	ui.Watch(ms.language.Get, func(lang, _ string) {
 		chosen.Set(lang)
 	})
-	ui.Watch(chosen.Get, func(lang, _ string) {
-		if lang != ms.language.Peek() && ms.m.Actions.SetLanguage != nil {
-			ms.m.Actions.SetLanguage(lang)
-		}
-	})
 	sel := ui.SelectBase(chosen)
 	sel.Trigger.Style(
 		s.Height(settingsRow),
@@ -186,6 +183,12 @@ func languageRow(ms *modelState) {
 	).FocusRing(false).Label(func() string {
 		ms.language.Get()
 		return i18n.Get("语言") + " / Language"
+	}).OnChange(func() {
+		next := chosen.Peek()
+		chosen.Set(ms.language.Peek())
+		if fn := ms.m.Actions.SetLanguage; fn != nil {
+			fn(next)
+		}
 	}).Children(func() {
 		label(ms.tr("语言"), bodySize, colors.ink)
 		ui.Spacer()
@@ -194,13 +197,11 @@ func languageRow(ms *modelState) {
 	})
 	sel.Popup(func(panel ui.Element) {
 		panel.Style(
+			s.MinWidth(0),
 			s.Width(160),
 			s.Padding(4),
-			s.Radius(16),
-			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: colors.shadow}),
-			s.Font(textFont),
-			s.TextColor(colors.ink),
-		).Draw(outlined(colors.popup, colors.border, 16))
+			popupPanelStyle,
+		).Draw(outlined(colors.popup, colors.border, groupRadius))
 		for _, l := range languages {
 			itemVal := l.value
 			itemKey := l.key

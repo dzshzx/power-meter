@@ -175,13 +175,18 @@ func TestFullWindowCaptions(t *testing.T) {
 				t.Errorf("a full window has the concise caption %q: %q", i18n.Get(key), tt.Texts())
 			}
 		}
+		assertReactiveClean(t, tt)
+		tt.Close()
+
 		warming := newRecorder("warming")
 		tt = warming.tester(false)
+		defer tt.Close()
 		avg, peak := warming.model.View.AverageCaption, warming.model.View.PeakCaption
 		if !strings.Contains(avg, i18n.Format("{0}分", "2")) && !strings.Contains(avg, "2m") ||
 			!tt.HasText(avg) || !tt.HasText(peak) || strings.HasPrefix(warming.model.View.AverageValue, "--") {
 			t.Errorf("a partial window shows its coverage and averages what it has: %q %q %q", avg, peak, warming.model.View.AverageValue)
 		}
+		assertReactiveClean(t, tt)
 	})
 }
 
@@ -266,10 +271,12 @@ func TestDisabledAutostartIgnoresClicks(t *testing.T) {
 	r.model.Autostart = Autostart{Enabled: false, Tooltip: "why"}
 	r.model.SettingsOpen = true
 	tt := r.tester(false)
+	defer tt.Close()
 	_ = tt.Click(i18n.Get("开机自启"))
 	if len(r.autostart) != 0 {
 		t.Error("a disabled switch does not ask")
 	}
+	assertReactiveClean(t, tt)
 }
 
 func TestUpdateInteractions(t *testing.T) {
@@ -282,6 +289,8 @@ func TestUpdateInteractions(t *testing.T) {
 		if r.checkedUpdate != 1 {
 			t.Fatalf("clicking update row with badge triggers check: checked=%d", r.checkedUpdate)
 		}
+		assertReactiveClean(t, tt)
+		tt.Close()
 
 		// 打开新版本弹层并依次验证下载、跳过与稍后回调。
 		r = previewRecorder("update-available")
@@ -299,10 +308,13 @@ func TestUpdateInteractions(t *testing.T) {
 		if r.startedUpdate != 1 || r.skippedUpdate != 1 || r.dismissedUpdate != 1 {
 			t.Fatalf("update dialog callbacks mismatch: start=%d skip=%d dismiss=%d", r.startedUpdate, r.skippedUpdate, r.dismissedUpdate)
 		}
+		assertReactiveClean(t, tt)
+		tt.Close()
 
 		// 下载中禁用跳过与稍后按钮。
 		r = previewRecorder("update-downloading")
 		tt = r.tester(false)
+		defer tt.Close()
 		_ = tt.Click(i18n.Get("跳过此版本"))
 		_ = tt.Click(i18n.Get("稍后"))
 		if r.skippedUpdate != 0 || r.dismissedUpdate != 0 {
@@ -322,7 +334,6 @@ func TestUpdateInteractions(t *testing.T) {
 			t.Fatalf("retry click should trigger StartUpdate, got %d", r.startedUpdate)
 		}
 		assertReactiveClean(t, tt)
-		tt.Close()
 	})
 }
 
@@ -597,5 +608,84 @@ func TestSelfTestCases(t *testing.T) {
 		if !c.Pass() {
 			t.Errorf("self-test case failed: %s", c.Name)
 		}
+	}
+}
+
+// TestTrayIconUpdatesInsideUIHandler 验证在界面事件批处理（如点击切换口径）内调用 TrayIcon 时，
+// 仍立即返回新图标而非延迟后的上一帧旧图标。
+func TestTrayIconUpdatesInsideUIHandler(t *testing.T) {
+	if err := i18n.Select(i18n.Chinese); err != nil {
+		t.Fatal(err)
+	}
+	before := TrayIcon("58", power.AccentCharging)
+	var during []byte
+	r := newRecorder("charging")
+	r.model.Actions.SetMode = func(meter.Mode) {
+		during = TrayIcon("18", power.AccentDischarging)
+	}
+	tt := r.tester(false)
+	defer tt.Close()
+	if err := tt.Click("电池端"); err != nil {
+		t.Fatalf("click battery tab: %v", err)
+	}
+	if len(during) == 0 {
+		t.Fatal("SetMode did not run")
+	}
+	if bytes.Equal(during, before) {
+		t.Fatal("TrayIcon returned stale icon when invoked inside UI event batch")
+	}
+	want := encode(ui.Render(trayImage{glyph: "18", tile: trayTile(power.AccentDischarging)}.view, TrayIconSize, TrayIconSize, 1))
+	if !bytes.Equal(during, want) {
+		t.Fatal("TrayIcon output inside UI event batch differs from fresh drawing")
+	}
+	assertReactiveClean(t, tt)
+}
+
+// TestRejectedControlChangeCanRetry 验证当外部回调未采纳变更时，控件内部信号立即回正，
+// 用户再次点击同一选项仍可触发回调重试。
+func TestRejectedControlChangeCanRetry(t *testing.T) {
+	if err := i18n.Select(i18n.Chinese); err != nil {
+		t.Fatal(err)
+	}
+	r := newRecorder("charging")
+	tt := r.tester(false)
+	defer tt.Close()
+
+	// 两次点击「电池端」但 SetMode 回调不修改 Model.Mode，两次均须送达。
+	for range 2 {
+		if err := tt.Click("电池端"); err != nil {
+			t.Fatalf("click battery tab: %v", err)
+		}
+	}
+	if len(r.modes) != 2 {
+		t.Fatalf("rejected mode change should remain retryable, got %d clicks", len(r.modes))
+	}
+
+	// 打开设置并连续两次选择 English，SetLanguage 不更新 Model.Language 时两次均须送达。
+	if err := tt.Click("设置"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := tt.Click("语言 / Language"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("English"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(r.languages) != 2 {
+		t.Fatalf("rejected language change should remain retryable, got %d clicks", len(r.languages))
+	}
+	assertReactiveClean(t, tt)
+}
+
+// TestRenderDoesNotCacheStaleState 验证复用同一 Model 指针修改字段后多次调用 Render 不会读到旧信号。
+func TestRenderDoesNotCacheStaleState(t *testing.T) {
+	m := &Model{View: newRecorder("charging").model.View}
+	first := Render(m, 1, false)
+	m.View = newRecorder("discharging").model.View
+	second := Render(m, 1, false)
+	if bytes.Equal(first, second) {
+		t.Fatal("reusing Model across Render calls produced identical image after updating View")
 	}
 }

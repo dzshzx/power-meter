@@ -185,12 +185,6 @@ func (a *app) openWindow() {
 // 窗口仍会被 mygo 要求绘制，因此 Windows 最小化时会直接隐藏到托盘。
 func (a *app) shows() bool { return a.win != nil && a.win.IsVisible() }
 
-// update 在主线程执行 fn；窗口已构建后模型信号变更会自动调度界面局部更新与重绘。
-// 供后台 goroutine 调用，会阻塞等待 fn 执行完毕。
-func (a *app) update(fn func()) {
-	mygo.RunOnMain(fn)
-}
-
 // capture 每秒读取一次传感器数据源，直到应用退出。读取 WMI 需耗时数十毫秒，
 // 因此放在非主线程中执行。
 func (a *app) capture() {
@@ -198,7 +192,7 @@ func (a *app) capture() {
 	defer tick.Stop()
 	for {
 		snapshot, failure := a.read()
-		a.update(func() {
+		mygo.RunOnMain(func() {
 			if failure != "" {
 				a.present(a.session.Fail(failure))
 			} else {
@@ -224,8 +218,13 @@ func (a *app) read() (s *power.Snapshot, failure string) {
 }
 
 // present 将新视图应用到窗口模型、窗口高度与托盘。仅限主线程调用。
+// 窗口隐藏在托盘期间只保存最新快照而不触发界面信号与重绘请求，待再次显示时由 show 同步。
 func (a *app) present(v *meter.View) {
-	a.model.SetView(v)
+	if a.shows() {
+		a.model.SetView(v)
+	} else {
+		a.model.View = v
+	}
 	a.resize()
 	a.updateTray()
 }
@@ -279,7 +278,11 @@ func (a *app) setMode(m meter.Mode) {
 	if m != a.session.Mode() {
 		_ = settings.SaveMode(m)
 	}
-	a.model.SetMode(m)
+	if a.shows() {
+		a.model.SetMode(m)
+	} else {
+		a.model.Mode = m
+	}
 	a.present(a.session.SetMode(m))
 	a.checkMenu()
 }
@@ -301,6 +304,8 @@ func (a *app) hide() {
 func (a *app) show() {
 	if a.win == nil {
 		a.openWindow()
+	} else {
+		a.model.Sync()
 	}
 	a.win.Show()
 	if a.win.IsMinimized() {
@@ -315,7 +320,11 @@ func (a *app) setLanguage(lang string) {
 		return
 	}
 	_ = settings.SaveLanguage(lang)
-	a.model.SetLanguage(lang)
+	if a.shows() {
+		a.model.SetLanguage(lang)
+	} else {
+		a.model.Language = lang
+	}
 	if a.win != nil {
 		a.win.SetTitle(i18n.AppName())
 	}
@@ -334,14 +343,14 @@ func (a *app) elevate() {
 		return
 	}
 	a.model.SetElevationNotice(r.Message)
-	a.present(a.model.View)
+	a.resize()
 }
 
 // refreshStartup 在非主线程读取开机自启状态，避免计划任务程序与文件系统操作阻塞界面。
 func (a *app) refreshStartup() {
 	go func() {
 		status := autostart.ReadStatus()
-		a.update(func() { a.applyStartup(status) })
+		mygo.RunOnMain(func() { a.applyStartup(status) })
 	}()
 }
 
@@ -354,11 +363,15 @@ func (a *app) setStartup(on bool) {
 	a.startupBusy = true
 	cur := a.model.Autostart
 	cur.Enabled = false
-	a.model.SetAutostart(cur)
+	if a.shows() {
+		a.model.SetAutostart(cur)
+	} else {
+		a.model.Autostart = cur
+	}
 	go func() {
 		notice, done := autostart.Change(on, a.confirm)
 		status := autostart.ReadStatus()
-		a.update(func() {
+		mygo.RunOnMain(func() {
 			a.startupBusy = false
 			a.lastChange, a.lastDone = notice, done
 			a.applyStartup(status)
@@ -389,22 +402,28 @@ func (a *app) confirm(title, question string) bool {
 // applyStartup 更新自启开关状态与提示文案：优先显示持续存在的问题，
 // 否则显示最近一次修改的结果。
 func (a *app) applyStartup(s autostart.Status) {
-	a.model.SetAutostart(gui.Autostart{
+	as := gui.Autostart{
 		Checked: s.On,
 		Enabled: !a.startupBusy,
 		Tooltip: s.Tooltip,
-	})
+	}
 	msg, confirmed := s.Notice, false
 	if msg == "" {
 		msg, confirmed = a.lastChange, a.lastDone
 	}
-	a.model.SetStartupNotice(msg, confirmed)
+	if a.shows() {
+		a.model.SetAutostart(as)
+		a.model.SetStartupNotice(msg, confirmed)
+	} else {
+		a.model.Autostart = as
+		a.model.StartupNotice, a.model.StartupConfirmed = msg, confirmed
+	}
 	if a.menu != nil {
 		item := a.menu.ItemByID("autostart")
 		item.SetChecked(a.model.Autostart.Checked)
 		item.SetEnabled(a.model.Autostart.Enabled)
 	}
-	a.present(a.model.View)
+	a.resize()
 }
 
 func (a *app) checkUpdate() {
@@ -424,10 +443,18 @@ func (a *app) onUpdateChange(s updater.State) {
 		return
 	default:
 	}
-	a.update(func() {
-		a.model.SetUpdate(toGUIUpdate(s))
-		if s.DialogOpen {
-			a.model.SetSettingsOpen(false)
+	mygo.RunOnMain(func() {
+		u := toGUIUpdate(s)
+		if a.shows() {
+			a.model.SetUpdate(u)
+			if s.DialogOpen {
+				a.model.SetSettingsOpen(false)
+			}
+		} else {
+			a.model.Update = u
+			if s.DialogOpen {
+				a.model.SettingsOpen = false
+			}
 		}
 		a.syncUpdateMenu()
 	})
