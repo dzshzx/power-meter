@@ -13,10 +13,8 @@ import (
 
 // Render 在不打开实际窗口的情况下按指定缩放与深浅外观渲染 m，供 --screenshot 使用。
 func Render(m *Model, scale float32, dark bool) []byte {
-	cp := *m
-	cp.state = nil
-	h := Height(&cp)
-	tt := ui.NewTesterWith(func() { Build(&cp) }, Width, float32(h), ui.TesterOptions{Dark: dark})
+	h := Height(m)
+	tt := ui.NewTesterWith(func() { Build(m) }, Width, float32(h), ui.TesterOptions{Dark: dark})
 	defer tt.Close()
 	tt.SetScale(scale)
 	tt.Frame()
@@ -33,7 +31,7 @@ func SelfTest() []selftest.Case {
 				if i18n.Select(lang) != nil {
 					return false
 				}
-				m := &Model{View: meter.NewSession(meter.WholeSystem).Render()}
+				m := NewModel(ModelInit{View: meter.NewSession(meter.WholeSystem).Render()})
 				img, err := png.Decode(bytes.NewReader(Render(m, 1.5, false)))
 				if err != nil || img.Bounds().Dx() != Width*3/2 {
 					return false

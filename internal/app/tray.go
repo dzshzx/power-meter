@@ -13,7 +13,7 @@ import (
 // 菜单项 ID 中保存了翻译键，切换语言时可直接按 ID 更新文案。
 func (a *app) buildTray() {
 	radio := func(id string, mode meter.Mode) *mygo.MenuItem {
-		return &mygo.MenuItem{ID: id, Label: i18n.Get(id), Type: mygo.MenuItemRadio, Checked: a.model.Mode == mode,
+		return &mygo.MenuItem{ID: id, Label: i18n.Get(id), Type: mygo.MenuItemRadio, Checked: a.state.Mode == mode,
 			Click: func(*mygo.MenuItem, *mygo.Window) { a.setMode(mode) }}
 	}
 	var languages []*mygo.MenuItem
@@ -21,7 +21,7 @@ func (a *app) buildTray() {
 		{i18n.System, "跟随系统"}, {i18n.Chinese, "简体中文"}, {i18n.English, "English"},
 	} {
 		languages = append(languages, &mygo.MenuItem{ID: "lang:" + l.value, Label: i18n.Get(l.label), Type: mygo.MenuItemRadio,
-			Checked: a.model.Language == l.value, Click: func(*mygo.MenuItem, *mygo.Window) { a.setLanguage(l.value) }})
+			Checked: a.state.Language == l.value, Click: func(*mygo.MenuItem, *mygo.Window) { a.setLanguage(l.value) }})
 	}
 	a.updateLabel = a.updateMenuLabel()
 	a.menu = mygo.NewMenu([]*mygo.MenuItem{
@@ -29,11 +29,11 @@ func (a *app) buildTray() {
 		radio("整机功率", meter.WholeSystem),
 		radio("电池端净功率", meter.Battery),
 		{ID: "autostart", Label: i18n.Get("开机自启（登录后）"), Type: mygo.MenuItemCheckbox,
-			Checked: a.model.Autostart.Checked, Disabled: !a.model.Autostart.Enabled,
+			Checked: a.state.Autostart.Checked, Disabled: !a.state.Autostart.Enabled,
 			Click: func(item *mygo.MenuItem, _ *mygo.Window) {
 				// 菜单项已被点击自动反选；实际选中状态以开机自启当前状态为准。
-				a.setStartup(!a.model.Autostart.Checked)
-				item.SetChecked(a.model.Autostart.Checked)
+				a.setStartup(!a.state.Autostart.Checked)
+				item.SetChecked(a.state.Autostart.Checked)
 			}},
 		{ID: "language", Label: "语言 / Language", Submenu: languages},
 		{ID: "update", Label: a.updateLabel, Click: func(*mygo.MenuItem, *mygo.Window) { a.checkUpdate() }},
@@ -62,8 +62,8 @@ func (a *app) checkMenu() {
 	if a.menu == nil {
 		return
 	}
-	a.menu.ItemByID("整机功率").SetChecked(a.model.Mode == meter.WholeSystem)
-	a.menu.ItemByID("电池端净功率").SetChecked(a.model.Mode == meter.Battery)
+	a.menu.ItemByID("整机功率").SetChecked(a.state.Mode == meter.WholeSystem)
+	a.menu.ItemByID("电池端净功率").SetChecked(a.state.Mode == meter.Battery)
 }
 
 func (a *app) translateMenu() {
@@ -76,15 +76,15 @@ func (a *app) translateMenu() {
 	a.menu.ItemByID("autostart").SetLabel(i18n.Get("开机自启（登录后）"))
 	a.menu.ItemByID("lang:" + i18n.System).SetLabel(i18n.Get("跟随系统"))
 	for _, l := range []string{i18n.System, i18n.Chinese, i18n.English} {
-		a.menu.ItemByID("lang:" + l).SetChecked(a.model.Language == l)
+		a.menu.ItemByID("lang:" + l).SetChecked(a.state.Language == l)
 	}
 	a.syncUpdateMenu()
 	a.checkMenu()
 }
 
 func (a *app) updateMenuLabel() string {
-	if a.model.Update.HasBadge && a.model.Update.LatestVersion != "" {
-		return i18n.Format("检查更新（v{0}）", a.model.Update.LatestVersion)
+	if a.state.Update.HasBadge && a.state.Update.LatestVersion != "" {
+		return i18n.Format("检查更新（v{0}）", a.state.Update.LatestVersion)
 	}
 	return i18n.Get("检查更新")
 }
@@ -108,7 +108,7 @@ func (a *app) updateTray() {
 	if a.tray == nil {
 		return
 	}
-	v := a.model.View
+	v := a.state.View
 	if v.TrayGlyph != "" && (v.TrayGlyph != a.glyph || v.Accent != a.accent) {
 		_ = a.tray.SetIcon(gui.TrayIcon(v.TrayGlyph, v.Accent), false)
 		a.glyph, a.accent = v.TrayGlyph, v.Accent

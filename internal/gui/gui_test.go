@@ -20,7 +20,7 @@ import (
 
 // recorder 封装测试用模型，记录窗口发出的各项操作请求。
 type recorder struct {
-	model           Model
+	model           *Model
 	modes           []meter.Mode
 	pinned          []bool
 	minimized       int
@@ -37,27 +37,33 @@ type recorder struct {
 func newRecorder(scenario string) *recorder {
 	v, mode := fixture(scenario)
 	r := &recorder{}
-	r.model = Model{View: v, Mode: mode, Pinned: true, Language: i18n.System, Autostart: Autostart{Enabled: true}}
-	r.model.Actions = Actions{
-		SetMode:       func(m meter.Mode) { r.modes = append(r.modes, m) },
-		SetPinned:     func(on bool) { r.pinned = append(r.pinned, on) },
-		Minimize:      func() { r.minimized++ },
-		Close:         func() { r.closed++ },
-		SetAutostart:  func(on bool) { r.autostart = append(r.autostart, on) },
-		SetLanguage:   func(l string) { r.languages = append(r.languages, l) },
-		Elevate:       func() { r.elevated++ },
-		CheckUpdate:   func() { r.checkedUpdate++ },
-		StartUpdate:   func() { r.startedUpdate++ },
-		SkipUpdate:    func() { r.skippedUpdate++ },
-		DismissUpdate: func() { r.dismissedUpdate++ },
-	}
+	r.model = NewModel(ModelInit{
+		View:      v,
+		Mode:      mode,
+		Pinned:    true,
+		Language:  i18n.System,
+		Autostart: Autostart{Enabled: true},
+		Actions: Actions{
+			SetMode:       func(m meter.Mode) { r.modes = append(r.modes, m) },
+			SetPinned:     func(on bool) { r.pinned = append(r.pinned, on) },
+			Minimize:      func() { r.minimized++ },
+			Close:         func() { r.closed++ },
+			SetAutostart:  func(on bool) { r.autostart = append(r.autostart, on) },
+			SetLanguage:   func(l string) { r.languages = append(r.languages, l) },
+			Elevate:       func() { r.elevated++ },
+			CheckUpdate:   func() { r.checkedUpdate++ },
+			StartUpdate:   func() { r.startedUpdate++ },
+			SkipUpdate:    func() { r.skippedUpdate++ },
+			DismissUpdate: func() { r.dismissedUpdate++ },
+		},
+	})
 	return r
 }
 
-func (r *recorder) view() { Build(&r.model) }
+func (r *recorder) view() { Build(r.model) }
 
 func (r *recorder) tester(dark bool) *ui.Tester {
-	return ui.NewTesterWith(r.view, Width, float32(Height(&r.model)), ui.TesterOptions{Dark: dark})
+	return ui.NewTesterWith(r.view, Width, float32(Height(r.model)), ui.TesterOptions{Dark: dark})
 }
 
 func assertReactiveClean(t *testing.T, tt *ui.Tester) {
@@ -92,7 +98,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 		for _, scenario := range scenarios {
 			r := newRecorder(scenario)
 			tt := r.tester(false)
-			m := &r.model
+			m := r.model
 			wantNotice := scenario == "unavailable"
 			if got := m.notice() != ""; got != wantNotice {
 				t.Errorf("%s: notice shown %v", scenario, got)
@@ -102,7 +108,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 				t.Errorf("%s: the restart action belongs to the elevation-gated notice", scenario)
 			}
 			// 主读数的功率边界只在顶部主卡片显示一次，下方列表仅展示其余三项辅助数据。
-			for _, name := range []string{i18n.Get("电池端净功率"), i18n.Get("CPU 包功率"), i18n.Get("平台功率"), m.View.WholeCaption} {
+			for _, name := range []string{i18n.Get("电池端净功率"), i18n.Get("CPU 包功率"), i18n.Get("平台功率"), m.View.Peek().WholeCaption} {
 				if n := count(tt.Texts(), name); n != 1 {
 					t.Errorf("%s: %q shows %d times: %q", scenario, name, n, tt.Texts())
 				}
@@ -181,10 +187,10 @@ func TestFullWindowCaptions(t *testing.T) {
 		warming := newRecorder("warming")
 		tt = warming.tester(false)
 		defer tt.Close()
-		avg, peak := warming.model.View.AverageCaption, warming.model.View.PeakCaption
+		avg, peak := warming.model.View.Peek().AverageCaption, warming.model.View.Peek().PeakCaption
 		if !strings.Contains(avg, i18n.Format("{0}分", "2")) && !strings.Contains(avg, "2m") ||
-			!tt.HasText(avg) || !tt.HasText(peak) || strings.HasPrefix(warming.model.View.AverageValue, "--") {
-			t.Errorf("a partial window shows its coverage and averages what it has: %q %q %q", avg, peak, warming.model.View.AverageValue)
+			!tt.HasText(avg) || !tt.HasText(peak) || strings.HasPrefix(warming.model.View.Peek().AverageValue, "--") {
+			t.Errorf("a partial window shows its coverage and averages what it has: %q %q %q", avg, peak, warming.model.View.Peek().AverageValue)
 		}
 		assertReactiveClean(t, tt)
 	})
@@ -206,7 +212,7 @@ func TestActions(t *testing.T) {
 		if err := tt.Click(i18n.Get("设置")); err != nil {
 			t.Fatal(err)
 		}
-		if !r.model.SettingsOpen || !tt.HasText(i18n.Get("开机自启")) || !tt.HasText(i18n.Get("普通模式")) {
+		if !r.model.SettingsOpen.Peek() || !tt.HasText(i18n.Get("开机自启")) || !tt.HasText(i18n.Get("普通模式")) {
 			t.Fatalf("settings open with the startup switch and the permission: %q", tt.Texts())
 		}
 		if err := tt.Click(i18n.Get("开机自启")); err != nil {
@@ -254,11 +260,11 @@ func TestNoticeWarnsUnlessItOnlyConfirms(t *testing.T) {
 		t.Error("a confirmed startup change alone shows no warning")
 	}
 	failed := newRecorder("charging")
-	failed.model.StartupNotice = "自启设置未完成：拒绝访问。"
+	failed.model.StartupNotice.Set(StartupNotice{Text: "自启设置未完成：拒绝访问。"})
 	withReason := previewRecorder("startup")
-	withReason.model.ElevationNotice = "已取消管理员权限请求。"
+	withReason.model.ElevationNotice.Set("已取消管理员权限请求。")
 	withProblem := newRecorder("unavailable")
-	withProblem.model.StartupNotice, withProblem.model.StartupConfirmed = startupEnabled, true
+	withProblem.model.StartupNotice.Set(StartupNotice{Text: startupEnabled, Confirmed: true})
 	for name, r := range map[string]*recorder{"failed change": failed, "elevation reason": withReason, "diagnostics": withProblem} {
 		if r.model.confirmsOnly() {
 			t.Errorf("%s: the card keeps its warning", name)
@@ -268,8 +274,8 @@ func TestNoticeWarnsUnlessItOnlyConfirms(t *testing.T) {
 
 func TestDisabledAutostartIgnoresClicks(t *testing.T) {
 	r := newRecorder("idle")
-	r.model.Autostart = Autostart{Enabled: false, Tooltip: "why"}
-	r.model.SettingsOpen = true
+	r.model.Autostart.Set(Autostart{Enabled: false, Tooltip: "why"})
+	r.model.SettingsOpen.Set(true)
 	tt := r.tester(false)
 	defer tt.Close()
 	_ = tt.Click(i18n.Get("开机自启"))
@@ -322,10 +328,10 @@ func TestUpdateInteractions(t *testing.T) {
 		}
 
 		// 出错时展示重试按钮并可触发重新下载。
-		u := r.model.Update
+		u := r.model.Update.Peek()
 		u.Phase = UpdateError
 		u.ErrorText = "download error"
-		r.model.SetUpdate(u)
+		r.model.Update.Set(u)
 		tt.Frame()
 		if err := tt.Click(i18n.Get("重试下载")); err != nil {
 			t.Fatalf("click retry: %v", err)
@@ -349,50 +355,50 @@ func TestRetainedSignalUpdates(t *testing.T) {
 
 	// 1. 每秒视图采样更新主读数与更新时间，保留式树不重建仍自动更新。
 	chargingView, _ := fixture("charging")
-	r.model.SetView(chargingView)
+	r.model.View.Set(chargingView)
 	tt.Frame()
 	if !tt.HasText("19.39") {
-		t.Fatalf("expected updated headline after SetView, got %q", tt.Texts())
+		t.Fatalf("expected updated headline after View.Set, got %q", tt.Texts())
 	}
 
 	// 2. 切换功率口径与置顶状态，自动切换辅助行与按钮状态。
-	r.model.SetMode(meter.Battery)
-	r.model.SetPinned(false)
+	r.model.Mode.Set(meter.Battery)
+	r.model.Pinned.Set(false)
 	tt.Frame()
 	if !tt.HasText(chargingView.WholeCaption) || tt.HasText(i18n.Get("电池端净功率")) {
 		t.Fatalf("mode switch did not update rows: %q", tt.Texts())
 	}
 	if tt.Checked(i18n.Get("置顶")) {
-		t.Fatal("SetPinned(false) did not uncheck pin button")
+		t.Fatal("Pinned.Set(false) did not uncheck pin button")
 	}
 
 	// 3. 打开设置浮层，切换开机自启与语言，以及深色主题。
-	r.model.SetSettingsOpen(true)
+	r.model.SettingsOpen.Set(true)
 	tt.Frame()
 	if !tt.HasText(i18n.Get("开机自启")) {
 		t.Fatalf("settings popover did not open: %q", tt.Texts())
 	}
-	r.model.SetAutostart(Autostart{Checked: true, Enabled: true})
+	r.model.Autostart.Set(Autostart{Checked: true, Enabled: true})
 	tt.Frame()
 	if !tt.Checked(i18n.Get("开机自启")) {
-		t.Fatal("SetAutostart(Checked=true) did not check switch")
+		t.Fatal("Autostart.Set(Checked=true) did not check switch")
 	}
 
 	if err := i18n.Select(i18n.English); err != nil {
 		t.Fatal(err)
 	}
-	r.model.SetLanguage(i18n.English)
-	r.model.SetView(fixtureView(meter.Battery))
+	r.model.Language.Set(i18n.English)
+	r.model.View.Set(fixtureView(meter.Battery))
 	tt.SetDark(true)
 	tt.Frame()
 	if !tt.HasText(i18n.Get("开机自启")) || !tt.HasText(i18n.Get("普通模式")) {
 		t.Fatalf("language switch did not translate retained settings: %q", tt.Texts())
 	}
-	r.model.SetSettingsOpen(false)
+	r.model.SettingsOpen.Set(false)
 	tt.Frame()
 
 	// 4. 更新弹窗打开与实时进度变化。
-	r.model.SetUpdate(Update{
+	r.model.Update.Set(Update{
 		CurrentVersion: "1.6.7",
 		Phase:          UpdateDownloading,
 		HasBadge:       true,
@@ -405,7 +411,7 @@ func TestRetainedSignalUpdates(t *testing.T) {
 	if !tt.HasText(i18n.Format("下载中 {0}", "62%")) {
 		t.Fatalf("update dialog progress missing: %q", tt.Texts())
 	}
-	r.model.SetUpdate(Update{
+	r.model.Update.Set(Update{
 		CurrentVersion: "1.6.7",
 		Phase:          UpdateDownloading,
 		HasBadge:       true,
@@ -418,19 +424,19 @@ func TestRetainedSignalUpdates(t *testing.T) {
 	if !tt.HasText(i18n.Format("下载中 {0}", "90%")) {
 		t.Fatalf("update dialog progress did not refresh: %q", tt.Texts())
 	}
-	r.model.SetUpdate(Update{CurrentVersion: "1.6.7", Phase: UpdateIdle})
+	r.model.Update.Set(Update{CurrentVersion: "1.6.7", Phase: UpdateIdle})
 	tt.Frame()
 	if tt.HasText(i18n.Get("发现新版本")) {
 		t.Fatalf("update dialog did not close: %q", tt.Texts())
 	}
 
 	// 5. 提示卡片出现与消失（自启确认 -> 清空）。
-	r.model.SetStartupNotice(startupEnabled, true)
+	r.model.StartupNotice.Set(StartupNotice{Text: startupEnabled, Confirmed: true})
 	tt.Frame()
 	if !tt.HasText(i18n.Diagnostic(startupEnabled)) {
 		t.Fatalf("startup confirmation notice did not appear: %q", tt.Texts())
 	}
-	r.model.SetStartupNotice("", false)
+	r.model.StartupNotice.Set(StartupNotice{})
 	tt.Frame()
 	if tt.HasText(i18n.Diagnostic(startupEnabled)) {
 		t.Fatalf("startup confirmation notice did not clear: %q", tt.Texts())
@@ -499,22 +505,22 @@ func previewRecorder(scenario string) *recorder {
 	switch scenario {
 	case "settings":
 		r := newRecorder("charging")
-		r.model.SettingsOpen = true
-		r.model.Update.CurrentVersion = "1.6.7"
+		r.model.SettingsOpen.Set(true)
+		r.model.Update.Set(Update{CurrentVersion: "1.6.7"})
 		return r
 	case "settings-update":
 		r := newRecorder("charging")
-		r.model.SettingsOpen = true
-		r.model.Update = Update{
+		r.model.SettingsOpen.Set(true)
+		r.model.Update.Set(Update{
 			CurrentVersion: "1.6.7",
 			Phase:          UpdateAvailable,
 			HasBadge:       true,
 			LatestVersion:  "1.6.8",
-		}
+		})
 		return r
 	case "update-available":
 		r := newRecorder("charging")
-		r.model.Update = Update{
+		r.model.Update.Set(Update{
 			CurrentVersion: "1.6.7",
 			Phase:          UpdateAvailable,
 			HasBadge:       true,
@@ -522,11 +528,11 @@ func previewRecorder(scenario string) *recorder {
 			LatestVersion:  "1.6.8",
 			PublishedAt:    "2026-12-03 16:00",
 			Changelog:      "主要更新：\n• 新增应用内自动与手动检查更新，支持多源下载与 SHA-256 校验\n• 升级界面框架至 mygo v0.11.1，降低常驻内存波动\n• 润色诊断提示与安装程序文案\n• 修复高分屏跨显示器切换时的局部排版偏差",
-		}
+		})
 		return r
 	case "update-downloading":
 		r := newRecorder("charging")
-		r.model.Update = Update{
+		r.model.Update.Set(Update{
 			CurrentVersion: "1.6.7",
 			Phase:          UpdateDownloading,
 			HasBadge:       true,
@@ -536,12 +542,12 @@ func previewRecorder(scenario string) *recorder {
 			Changelog:      "主要更新：\n• 新增应用内自动与手动检查更新，支持多源下载与 SHA-256 校验\n• 升级界面框架至 mygo v0.11.1",
 			Progress:       0.62,
 			ProgressText:   "62%",
-		}
+		})
 		return r
 	case "startup":
 		r := newRecorder("charging")
 		r.model.Elevated = true
-		r.model.StartupNotice, r.model.StartupConfirmed = startupEnabled, true
+		r.model.StartupNotice.Set(StartupNotice{Text: startupEnabled, Confirmed: true})
 		return r
 	}
 	return newRecorder(scenario)
@@ -679,11 +685,11 @@ func TestRejectedControlChangeCanRetry(t *testing.T) {
 	assertReactiveClean(t, tt)
 }
 
-// TestRenderDoesNotCacheStaleState 验证复用同一 Model 指针修改字段后多次调用 Render 不会读到旧信号。
+// TestRenderDoesNotCacheStaleState 验证复用同一 Model 指针修改信号后多次调用 Render 始终绘制最新值。
 func TestRenderDoesNotCacheStaleState(t *testing.T) {
-	m := &Model{View: newRecorder("charging").model.View}
+	m := NewModel(ModelInit{View: newRecorder("charging").model.View.Peek()})
 	first := Render(m, 1, false)
-	m.View = newRecorder("discharging").model.View
+	m.View.Set(newRecorder("discharging").model.View.Peek())
 	second := Render(m, 1, false)
 	if bytes.Equal(first, second) {
 		t.Fatal("reusing Model across Render calls produced identical image after updating View")
