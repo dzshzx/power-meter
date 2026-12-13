@@ -1,34 +1,33 @@
 {
   "schemaVersion": 1,
-  "version": "1.7.1",
-  "tag": "v1.7.1",
-  "publishedAt": "2026-12-03T03:01:22Z",
-  "changelog": "source_commit: 2562699ab37defb0412c5118c643e18d4c7706d7\n\n**Full Changelog**: https://github.com/dzshzx/power-meter/compare/v1.7.0...v1.7.1",
-  "releaseUrl": "https://github.com/dzshzx/power-meter/releases/tag/v1.7.1",
+  "version": "1.7.2",
+  "tag": "v1.7.2",
+  "publishedAt": "2026-12-13T07:50:47Z",
+  "changelog": "source_commit: e60a056c13d52922a378ef7ad9a586fbd5f0858c\n\n**Full Changelog**: https://github.com/dzshzx/power-meter/compare/v1.7.1...v1.7.2",
+  "releaseUrl": "https://github.com/dzshzx/power-meter/releases/tag/v1.7.2",
   "assets": {
     "installer": {
-      "name": "PowerMeter-v1.7.1-windows-setup.exe",
-      "size": 5026213,
-      "sha256": "9b0098b3ba99ebc5213d5352a59f558f13af784c6838b0ceee8302e26df4afb5",
+      "name": "PowerMeter-v1.7.2-windows-setup.exe",
+      "size": 5237778,
+      "sha256": "f43ffc790825dfc6b5b26fd9f5607651faf48da6054f2dadfe6e5e791e0ac315",
       "urls": [
-        "https://gh.monlor.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows-setup.exe",
-        "https://gh-proxy.org/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows-setup.exe",
-        "https://gh-proxy.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows-setup.exe",
-        "https://ghfast.top/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows-setup.exe",
-        "https://ghproxy.net/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows-setup.exe",
-        "https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows-setup.exe"
+        "https://gh.monlor.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows-setup.exe",
+        "https://gh-proxy.org/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows-setup.exe",
+        "https://gh-proxy.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows-setup.exe",
+        "https://ghfast.top/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows-setup.exe",
+        "https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows-setup.exe"
       ]
     },
     "portable": {
-      "name": "PowerMeter-v1.7.1-windows.exe",
-      "size": 15009280,
-      "sha256": "4a3702e9daf6bf7b2a58cfc028294adb6678ef3d5590b76b1ea4d050cbc37c1e",
+      "name": "PowerMeter-v1.7.2-windows.exe",
+      "size": 15724032,
+      "sha256": "5c0e321aef3f46f1575c0baa1a3f4c086a476449eff68be87f9177fdd9ccc7be",
       "urls": [
-        "https://gh.monlor.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows.exe",
-        "https://gh-proxy.org/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows.exe",
-        "https://gh-proxy.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows.exe",
-        "https://ghfast.top/https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows.exe",
-        "https://github.com/dzshzx/power-meter/releases/download/v1.7.1/PowerMeter-v1.7.1-windows.exe"
+        "https://gh.monlor.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows.exe",
+        "https://gh-proxy.org/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows.exe",
+        "https://gh-proxy.com/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows.exe",
+        "https://ghfast.top/https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows.exe",
+        "https://github.com/dzshzx/power-meter/releases/download/v1.7.2/PowerMeter-v1.7.2-windows.exe"
       ]
     }
   }
