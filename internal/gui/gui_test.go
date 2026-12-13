@@ -54,10 +54,23 @@ func newRecorder(scenario string) *recorder {
 	return r
 }
 
-func (r *recorder) view(c *ui.Context) { Build(c, &r.model) }
+func (r *recorder) view() { Build(&r.model) }
 
 func (r *recorder) tester(dark bool) *ui.Tester {
-	return ui.NewTesterWith(r.view, Width, Height(&r.model), ui.TesterOptions{Dark: dark})
+	return ui.NewTesterWith(r.view, Width, float32(Height(&r.model)), ui.TesterOptions{Dark: dark})
+}
+
+func assertReactiveClean(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	if got := tt.Untracked(); len(got) > 0 {
+		t.Errorf("unexpected Untracked reads: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) > 0 {
+		t.Errorf("unexpected StaticEffects: %v", got)
+	}
+	if got := tt.OwnedWrites(); len(got) > 0 {
+		t.Errorf("unexpected OwnedWrites: %v", got)
+	}
 }
 
 func eachLanguage(t *testing.T, fn func(t *testing.T)) {
@@ -102,6 +115,8 @@ func TestScenariosFitTheWindow(t *testing.T) {
 				}
 			}
 			assertFits(t, scenario, tt)
+			assertReactiveClean(t, tt)
+			tt.Close()
 		}
 	})
 }
@@ -204,6 +219,8 @@ func TestActions(t *testing.T) {
 		if len(r.languages) != 1 || r.languages[0] != i18n.English {
 			t.Errorf("the language choice reaches the app: %v", r.languages)
 		}
+		assertReactiveClean(t, tt)
+		tt.Close()
 	})
 }
 
@@ -220,6 +237,8 @@ func TestElevatedWindowOffersNoRestart(t *testing.T) {
 	if !tt.HasText(i18n.Get("管理员模式")) || tt.HasText(i18n.Get("以管理员身份重新启动")) {
 		t.Errorf("elevated settings show the mode without the restart: %q", tt.Texts())
 	}
+	assertReactiveClean(t, tt)
+	tt.Close()
 }
 
 // startupEnabled 为开启自启后展示的确认提示文案。
@@ -291,8 +310,10 @@ func TestUpdateInteractions(t *testing.T) {
 		}
 
 		// 出错时展示重试按钮并可触发重新下载。
-		r.model.Update.Phase = UpdateError
-		r.model.Update.ErrorText = "download error"
+		u := r.model.Update
+		u.Phase = UpdateError
+		u.ErrorText = "download error"
+		r.model.SetUpdate(u)
 		tt.Frame()
 		if err := tt.Click(i18n.Get("重试下载")); err != nil {
 			t.Fatalf("click retry: %v", err)
@@ -300,7 +321,115 @@ func TestUpdateInteractions(t *testing.T) {
 		if r.startedUpdate != 1 {
 			t.Fatalf("retry click should trigger StartUpdate, got %d", r.startedUpdate)
 		}
+		assertReactiveClean(t, tt)
+		tt.Close()
 	})
+}
+
+func TestRetainedSignalUpdates(t *testing.T) {
+	if err := i18n.Select(i18n.Chinese); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = i18n.Select(i18n.Chinese) }()
+
+	r := newRecorder("idle")
+	tt := r.tester(false)
+	defer tt.Close()
+
+	// 1. 每秒视图采样更新主读数与更新时间，保留式树不重建仍自动更新。
+	chargingView, _ := fixture("charging")
+	r.model.SetView(chargingView)
+	tt.Frame()
+	if !tt.HasText("19.39") {
+		t.Fatalf("expected updated headline after SetView, got %q", tt.Texts())
+	}
+
+	// 2. 切换功率口径与置顶状态，自动切换辅助行与按钮状态。
+	r.model.SetMode(meter.Battery)
+	r.model.SetPinned(false)
+	tt.Frame()
+	if !tt.HasText(chargingView.WholeCaption) || tt.HasText(i18n.Get("电池端净功率")) {
+		t.Fatalf("mode switch did not update rows: %q", tt.Texts())
+	}
+	if tt.Checked(i18n.Get("置顶")) {
+		t.Fatal("SetPinned(false) did not uncheck pin button")
+	}
+
+	// 3. 打开设置浮层，切换开机自启与语言，以及深色主题。
+	r.model.SetSettingsOpen(true)
+	tt.Frame()
+	if !tt.HasText(i18n.Get("开机自启")) {
+		t.Fatalf("settings popover did not open: %q", tt.Texts())
+	}
+	r.model.SetAutostart(Autostart{Checked: true, Enabled: true})
+	tt.Frame()
+	if !tt.Checked(i18n.Get("开机自启")) {
+		t.Fatal("SetAutostart(Checked=true) did not check switch")
+	}
+
+	if err := i18n.Select(i18n.English); err != nil {
+		t.Fatal(err)
+	}
+	r.model.SetLanguage(i18n.English)
+	r.model.SetView(fixtureView(meter.Battery))
+	tt.SetDark(true)
+	tt.Frame()
+	if !tt.HasText(i18n.Get("开机自启")) || !tt.HasText(i18n.Get("普通模式")) {
+		t.Fatalf("language switch did not translate retained settings: %q", tt.Texts())
+	}
+	r.model.SetSettingsOpen(false)
+	tt.Frame()
+
+	// 4. 更新弹窗打开与实时进度变化。
+	r.model.SetUpdate(Update{
+		CurrentVersion: "1.6.7",
+		Phase:          UpdateDownloading,
+		HasBadge:       true,
+		DialogOpen:     true,
+		LatestVersion:  "1.6.8",
+		Progress:       0.62,
+		ProgressText:   "62%",
+	})
+	tt.Frame()
+	if !tt.HasText(i18n.Format("下载中 {0}", "62%")) {
+		t.Fatalf("update dialog progress missing: %q", tt.Texts())
+	}
+	r.model.SetUpdate(Update{
+		CurrentVersion: "1.6.7",
+		Phase:          UpdateDownloading,
+		HasBadge:       true,
+		DialogOpen:     true,
+		LatestVersion:  "1.6.8",
+		Progress:       0.90,
+		ProgressText:   "90%",
+	})
+	tt.Frame()
+	if !tt.HasText(i18n.Format("下载中 {0}", "90%")) {
+		t.Fatalf("update dialog progress did not refresh: %q", tt.Texts())
+	}
+	r.model.SetUpdate(Update{CurrentVersion: "1.6.7", Phase: UpdateIdle})
+	tt.Frame()
+	if tt.HasText(i18n.Get("发现新版本")) {
+		t.Fatalf("update dialog did not close: %q", tt.Texts())
+	}
+
+	// 5. 提示卡片出现与消失（自启确认 -> 清空）。
+	r.model.SetStartupNotice(startupEnabled, true)
+	tt.Frame()
+	if !tt.HasText(i18n.Diagnostic(startupEnabled)) {
+		t.Fatalf("startup confirmation notice did not appear: %q", tt.Texts())
+	}
+	r.model.SetStartupNotice("", false)
+	tt.Frame()
+	if tt.HasText(i18n.Diagnostic(startupEnabled)) {
+		t.Fatalf("startup confirmation notice did not clear: %q", tt.Texts())
+	}
+	assertReactiveClean(t, tt)
+}
+
+func fixtureView(mode meter.Mode) *meter.View {
+	s := meter.NewSession(mode)
+	return s.Render()
 }
 
 func TestSplitFigure(t *testing.T) {
@@ -436,6 +565,7 @@ func TestPreviews(t *testing.T) {
 					}
 					path := filepath.Join(dir, lang+"-"+scenario+"-"+appearance+"-"+strconv.Itoa(int(scale*100))+".png")
 					writePNG(t, path, tt.Image())
+					tt.Close()
 				}
 			}
 		}

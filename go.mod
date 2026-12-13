@@ -3,7 +3,7 @@ module github.com/dzshzx/power-meter
 go 1.27.5
 
 require (
-	github.com/egoist/mygo v0.11.1
+	github.com/egoist/mygo v1.0.0-beta.12
 	github.com/go-ole/go-ole v1.3.0
 	golang.org/x/sys v0.50.0
 )

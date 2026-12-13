@@ -3,6 +3,7 @@ package gui
 import (
 	"math"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -163,7 +164,8 @@ func (cv curve) piece(path *ui.Path, k corner, into, out float64) {
 }
 
 // fillSquircle 填充带连续圆角（半径为 radius）的矩形 r，轮廓与 squircle 一致。
-func fillSquircle(pt *ui.Painter, r ui.Rect, radius float32, color ui.Color) {
+func fillSquircle(pt *ui.Painter, r ui.Rect, radius float32, color s.Color) {
+	color = pt.Theme().Resolve(color)
 	cv := curveOf(r, radius)
 	g, ok := gridOf(r, cv.p, pt.Scale())
 	if !ok {
@@ -193,7 +195,8 @@ func fillSquircle(pt *ui.Painter, r ui.Rect, radius float32, color ui.Color) {
 
 // strokeSquircle 沿 squircle 轮廓以宽度 width（单位 DIP）描边连续圆角矩形 r，
 // 分块方式与 fillSquircle 相同。
-func strokeSquircle(pt *ui.Painter, r ui.Rect, radius, width float32, color ui.Color) {
+func strokeSquircle(pt *ui.Painter, r ui.Rect, radius, width float32, color s.Color) {
+	color = pt.Theme().Resolve(color)
 	cv := curveOf(r, radius)
 	g, ok := gridOf(r, cv.p, pt.Scale())
 	if !ok {
@@ -218,7 +221,7 @@ func strokeSquircle(pt *ui.Painter, r ui.Rect, radius, width float32, color ui.C
 }
 
 // fillPixels 填充对齐到像素边界的矩形，不占用图集掩码。
-func fillPixels(pt *ui.Painter, x0, y0, x1, y1 float32, color ui.Color) {
+func fillPixels(pt *ui.Painter, x0, y0, x1, y1 float32, color s.Color) {
 	if x1 > x0 && y1 > y0 {
 		pt.Fill(ui.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}, color, 0)
 	}
@@ -226,7 +229,7 @@ func fillPixels(pt *ui.Painter, x0, y0, x1, y1 float32, color ui.Color) {
 
 // fillBand 不用掩码填充非像素对齐的细条带：拆分为整像素对齐的矩形，
 // 按该条带覆盖对应像素的比例调整 alpha。
-func fillBand(pt *ui.Painter, x0, y0, x1, y1 float32, color ui.Color) {
+func fillBand(pt *ui.Painter, x0, y0, x1, y1 float32, color s.Color) {
 	s := pt.Scale()
 	for _, x := range spans(x0, x1, s) {
 		for _, y := range spans(y0, y1, s) {
@@ -260,14 +263,14 @@ func spans(v0, v1, scale float32) [3]span {
 }
 
 // shape 用连续圆角填充元素矩形区域，作为背景绘制回调。
-func shape(color ui.Color, radius float32) func(*ui.Painter, ui.Rect) {
+func shape(color s.Color, radius float32) func(*ui.Painter, ui.Rect) {
 	return func(pt *ui.Painter, r ui.Rect) {
 		fillSquircle(pt, r, radius, color)
 	}
 }
 
 // outlined 用连续圆角填充元素矩形区域并绘制 1 像素细边线，用于浮层表面。
-func outlined(fill, line ui.Color, radius float32) func(*ui.Painter, ui.Rect) {
+func outlined(fill, line s.Color, radius float32) func(*ui.Painter, ui.Rect) {
 	return func(pt *ui.Painter, r ui.Rect) {
 		fillSquircle(pt, r, radius, fill)
 		strokeSquircle(pt, r, radius, 1/pt.Scale(), line)
