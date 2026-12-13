@@ -18,6 +18,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 4 && os.Args[1] == "--instance-probe" {
 		os.Exit(probeInstance(os.Args[2], os.Args[3]))
 	}
+	if len(os.Args) == 3 && os.Args[1] == "--post-taskbar-created" {
+		os.Exit(probePostTaskbarCreated(os.Args[2]))
+	}
 	os.Exit(m.Run())
 }
 

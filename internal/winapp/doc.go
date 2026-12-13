@@ -1,7 +1,8 @@
 // Package winapp 封装应用启动所需的进程信息：令牌是否已提权、当前用户 SID、
-// 进程代表的安装实例（Identity）、单次提权启动（TryElevate），以及单实例互斥锁与
-// 窗口恢复通知。路径规范化与比较（FullPath、SamePath）在所有平台上均按 Windows
-// 规则实现，因此基于它们的业务规则也可直接在 Linux 上测试。
+// 进程代表的安装实例（Identity）、单次提权启动（TryElevate）、托盘重建消息放行
+// （AllowTaskbarCreated），以及单实例互斥锁与窗口恢复通知。路径规范化与比较
+// （FullPath、SamePath）在所有平台上均按 Windows 规则实现，因此基于它们的业务规则
+// 也可直接在 Linux 上测试。
 //
 // GUI 入口的启动流程如下；计划任务启动（--autostart）从不主动恢复窗口，
 // 而提权后的副本（--elevation-attempted）会等待发起提权的原进程释放单实例锁：

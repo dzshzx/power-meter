@@ -113,6 +113,7 @@ func Run(o Options) int {
 	// 按文档约定切换到 mygo 的 CPU 渲染器（docs/ui/rendering.md），
 	// 每个窗口创建渲染器时会读取该环境变量。
 	_ = os.Setenv("MYGO_GPU", "0")
+	_ = winapp.AllowTaskbarCreated()
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.stop() })
 	mygo.App.WhenReady(a.start)
 	if err := mygo.App.Run(); err != nil {
