@@ -368,6 +368,9 @@ func (a *app) setStartup(on bool) {
 	} else {
 		a.model.Autostart = cur
 	}
+	if a.menu != nil {
+		a.menu.ItemByID("autostart").SetEnabled(false)
+	}
 	go func() {
 		notice, done := autostart.Change(on, a.confirm)
 		status := autostart.ReadStatus()
