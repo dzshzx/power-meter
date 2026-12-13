@@ -2,6 +2,7 @@ package sensors
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -109,30 +110,58 @@ func assertReportContains(t *testing.T, report string, fields ...string) {
 	}
 }
 
+func probeSamples(t *testing.T, report string, count int) []string {
+	t.Helper()
+	parts := strings.Split(strings.TrimSpace(report), "\ntimestamp=")
+	if len(parts) != count+1 {
+		t.Fatalf("got %d samples, want %d:\n%s", len(parts)-1, count, report)
+	}
+	return parts[1:]
+}
+
+func assertProbeSample(t *testing.T, sample, elapsed, raw string, columns ...string) {
+	t.Helper()
+	lines := strings.Split(sample, "\n")
+	if len(lines) != 3 || !strings.HasPrefix(strings.TrimSpace(lines[1]), "raw battery:") {
+		t.Fatalf("expected one battery and one power row at %s with %q:\n%s", elapsed, raw, sample)
+	}
+	assertReportContains(t, lines[0], "elapsed="+elapsed+";")
+	assertReportContains(t, lines[1], raw)
+	row := strings.Join(strings.Fields(lines[2]), " ")
+	if !strings.HasPrefix(row, elapsed+" ") {
+		t.Fatalf("expected power row at %s: %s", elapsed, row)
+	}
+	for _, col := range columns {
+		_, rest, found := strings.Cut(row, " "+col)
+		if !found {
+			t.Fatalf("expected power column %q in %s", col, lines[2])
+		}
+		row = rest
+	}
+}
+
 func TestProbeReport(t *testing.T) {
 	clock := newClock()
 	src := fixture(clock, charging, pawnSensor(&fakeMSR{pkgStep: 36 * 16384, psysStep: 45 * 16384}, clock))
 	got := probe(src, 2, true, clock.sleep)
-	got = strings.Join(strings.Fields(got), " ")
-	assertReportContains(t, got,
+	assertReportContains(t, strings.Join(strings.Fields(got), " "),
 		"Elevated token: True", "Platform (PawnIO): 可用",
 		"Battery_W CpuPkg_W Platform_W WholeSystem_W",
 		"EMI channels: RAPL_Package0_PKG, RAPL_Package0_DRAM", "EMI discovery errors: (none)",
-		"timestamp=2026-11-19T20:00:02.0000000+08:00; elapsed=2.000s",
-		"timestamp=2026-11-19T20:00:03.0000000+08:00; elapsed=3.000s",
 	)
-	for _, field := range []string{
-		"timestamp=", "supply=ExternalPowerCharging", "active_batteries=1;",
-		"battery_voltage=16.500 V", "battery_current_estimate=≈ 1.696 A",
-		"raw battery: ChargeRate_mW=27980;",
-		" 27.98 [available=true; window=unknown; source=WMI BatteryStatus",
-		" 36.00 [available=true; window=1.000s; source=EMI RAPL_Package0_PKG]" +
-			" 45.00 [available=true; window=1.000s; source=PawnIO MSR 0x64D]",
-		"≈ 72.98 [available=true; window=1.000s; source=平台功率 + 电池端净功率] (估算整机输入功率)",
-	} {
-		if strings.Count(got, field) != 2 {
-			t.Errorf("want %q in both samples:\n%s", field, got)
-		}
+	samples := probeSamples(t, got, 2)
+	for i, elapsed := range []string{"2.000s", "3.000s"} {
+		assertReportContains(t, samples[i],
+			fmt.Sprintf("2026-11-19T20:00:%02d.0000000+08:00;", i+2),
+			"supply=ExternalPowerCharging", "active_batteries=1;",
+			"battery_voltage=16.500 V", "battery_current_estimate=≈ 1.696 A",
+		)
+		assertProbeSample(t, samples[i], elapsed, "ChargeRate_mW=27980;",
+			"27.98 [available=true; window=unknown; source=WMI BatteryStatus",
+			"36.00 [available=true; window=1.000s; source=EMI RAPL_Package0_PKG]",
+			"45.00 [available=true; window=1.000s; source=PawnIO MSR 0x64D]",
+			"≈ 72.98 [available=true; window=1.000s; source=平台功率 + 电池端净功率] (估算整机输入功率)",
+		)
 	}
 }
 
@@ -146,12 +175,14 @@ func TestProbeReportUnavailable(t *testing.T) {
 	assertReportContains(t, got,
 		"Elevated token: False", "Platform (PawnIO): 需要以管理员身份运行才能读取平台功率",
 		`EMI discovery errors: \\?\emi#2: IOCTL_EMI_GET_VERSION 失败`,
-		"elapsed=2.100s", "supply=BatteryDischarging", "battery_voltage=15.462 V",
-		"battery_current_estimate=≈ 1.105 A", "DischargeRate_mW=17080;",
-		" -17.08 [available=true; window=unknown; source=WMI BatteryStatus",
-		" 36.00 [available=true; window=1.000s; source=EMI RAPL_Package0_PKG]",
+	)
+	sample := probeSamples(t, got, 1)[0]
+	assertReportContains(t, sample, "supply=BatteryDischarging", "battery_voltage=15.462 V", "battery_current_estimate=≈ 1.105 A")
+	assertProbeSample(t, sample, "2.100s", "DischargeRate_mW=17080;",
+		"-17.08 [available=true; window=unknown; source=WMI BatteryStatus",
+		"36.00 [available=true; window=1.000s; source=EMI RAPL_Package0_PKG]",
 		"n/a (需要以管理员身份运行才能读取平台功率)",
-		" 17.08 [available=true; window=unknown; source=电池端放电功率] (系统负载功率)",
+		"17.08 [available=true; window=unknown; source=电池端放电功率] (系统负载功率)",
 	)
 }
 
