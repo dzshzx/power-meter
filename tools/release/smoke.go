@@ -85,14 +85,29 @@ func smokeProbe(exe, work string) error {
 	if err != nil {
 		return err
 	}
-	for _, field := range []string{"Elevated token: ", "CPU package (EMI): ", "Platform (PawnIO): ", "WholeSystem_W", "timestamp="} {
-		if !bytes.Contains(report, []byte(field)) {
+	return checkProbeReport(string(report))
+}
+
+func checkProbeReport(report string) error {
+	header, sample, ok := strings.Cut(strings.TrimSpace(report), "\ntimestamp=")
+	if !ok {
+		return fmt.Errorf("missing power sample")
+	}
+	for _, field := range []string{"Elevated token: ", "CPU package (EMI): ", "Platform (PawnIO): ", "WholeSystem_W"} {
+		if !strings.Contains(header, field) {
 			return fmt.Errorf("the report omits %q", field)
 		}
 	}
-
-	if !regexp.MustCompile(`(?m)^\d+\.\d+s\s+(n/a|≈|[-+\d])`).Match(report) {
-		return fmt.Errorf("missing power sample in %s", path)
+	_, row, _ := strings.Cut(sample, "\n")
+	for strings.HasPrefix(row, "  raw battery: ") {
+		_, row, _ = strings.Cut(row, "\n")
+	}
+	const unavailable = `n/a \((?:[^()\n]|\([^()\n]*\))+\)`
+	const watts = `(?:≈ )?-?\d+\.\d+ \[available=true; [^\]\n]+\]`
+	const column = `[ \t]+(?:` + unavailable + `|` + watts + `)`
+	const powerRow = `^\d+\.\d+s(?:` + column + `){4}(?: \([^)\n]+\))?$`
+	if !regexp.MustCompile(powerRow).MatchString(row) {
+		return fmt.Errorf("expected one power sample with four readings, got %q", row)
 	}
 	return nil
 }

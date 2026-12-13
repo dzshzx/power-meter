@@ -51,10 +51,14 @@ func TestManagerAutoCheckJoinsManualAndRespectsSkip(t *testing.T) {
 			CurrentVersion: "1.6.7",
 			Location:       time.UTC,
 			Sources:        []MetadataSource{{URL: "https://example.com/update.json"}},
-			Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			Client: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
 				hits.Add(1)
-				<-gate
-				return jsonResponse(http.StatusOK, body), nil
+				select {
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				case <-gate:
+					return jsonResponse(http.StatusOK, body), nil
+				}
 			})},
 			ReadSkipped:    func() string { return "1.6.8" },
 			SaveSkipped:    func(v string) error { saved = v; return nil },
