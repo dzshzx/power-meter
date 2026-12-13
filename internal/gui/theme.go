@@ -16,7 +16,6 @@ import (
 
 // palette 保存单套外观主题的配色方案；窗口会跟随系统浅色或深色模式切换。
 type palette struct {
-	dark       bool
 	page       s.Color // 底层主面板背景色（Miuix surface）
 	group      s.Color // 圆角分组卡片背景色（Miuix surfaceContainer）
 	popup      s.Color // 面板上方的弹出浮层与弹窗背景色（Miuix surfaceContainer）
@@ -73,7 +72,6 @@ var lightPalette = palette{
 }
 
 var darkPalette = palette{
-	dark:       true,
 	page:       argb(0xFF000000),
 	group:      argb(0xFF242424),
 	popup:      argb(0xFF242424),
@@ -97,13 +95,6 @@ var darkPalette = palette{
 	switchOff:  argb(0xFF505050),
 	button:     argb(0xFF434343),
 	shadow:     argb(0x99000000),
-}
-
-func paletteFor(dark bool) *palette {
-	if dark {
-		return &darkPalette
-	}
-	return &lightPalette
 }
 
 func adaptivePalette(light, dark palette) palette {
@@ -140,7 +131,6 @@ var colors = adaptivePalette(lightPalette, darkPalette)
 
 func uiTheme(base *ui.Theme, p palette) *ui.Theme {
 	t := *base
-	t.Dark = p.dark
 	t.Background = s.Transparent
 	t.Surface = p.group
 	t.SurfaceHover = p.hover

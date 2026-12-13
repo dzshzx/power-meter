@@ -16,27 +16,23 @@ import (
 const TrayIconSize = 64
 
 // TrayIcon 绘制托盘图标：在对应供电状态底色的圆角磁贴上绘制白色功率数字。
+// 内部复用 mygo 渲染器，仅限主线程（或非并发窗口运行期间）调用。
 func TrayIcon(glyph string, accent power.Accent) []byte {
 	ensureFonts()
 	p := &trayPainter
 	p.Lock()
 	defer p.Unlock()
-	img := trayImage{glyph: glyph, tile: trayTile(accent)}
+	p.image = trayImage{glyph: glyph, tile: trayTile(accent)}
 	if p.tester == nil {
-		sig := ui.NewSignal(img)
-		p.sig = sig
 		p.tester = ui.NewTester(func() {
-			var box ui.Element
-			img.viewWith(&box, func() trayImage { return sig.Peek() })
-			ui.Effect(func() {
-				sig.Get()
-				box.Repaint()
-			})
+			trayCanvas(func(pt *ui.Painter, r ui.Rect) {
+				drawTrayIcon(pt, r, p.image.glyph, p.image.tile)
+			}).Ref(&p.box)
 		}, TrayIconSize, TrayIconSize)
 	} else {
-		p.sig.Set(img)
+		p.box.Repaint()
+		p.tester.Frame()
 	}
-	p.tester.Frame()
 	return encode(p.tester.Image())
 }
 
@@ -46,7 +42,8 @@ func TrayIcon(glyph string, accent power.Accent) []byte {
 var trayPainter struct {
 	sync.Mutex
 	tester *ui.Tester
-	sig    *ui.Signal[trayImage]
+	box    ui.Element
+	image  trayImage
 }
 
 // trayImage 表示单张托盘图标要绘制的内容。
@@ -56,39 +53,47 @@ type trayImage struct {
 }
 
 func (m trayImage) view() {
-	m.viewWith(nil, func() trayImage { return m })
+	trayCanvas(func(pt *ui.Painter, r ui.Rect) {
+		drawTrayIcon(pt, r, m.glyph, m.tile)
+	})
 }
 
-func (m trayImage) viewWith(ref *ui.Element, current func() trayImage) {
+func trayCanvas(draw func(*ui.Painter, ui.Rect)) ui.Element {
 	ui.Current().SetTheme(transparentTheme)
-	el := ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(func(pt *ui.Painter, r ui.Rect) {
-		cur := current()
-		drawTrayIcon(pt, r, cur.glyph, cur.tile)
-	})
-	if ref != nil {
-		el.Ref(ref)
-	}
+	return ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(draw)
 }
 
 // AppIcon 按指定像素尺寸绘制应用标志，用于窗口标题栏、安装程序及首帧读数前的托盘图标。
 func AppIcon(size int) []byte {
 	return encode(ui.Render(func() {
-		ui.Current().SetTheme(transparentTheme)
-		ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(func(pt *ui.Painter, r ui.Rect) {
-			drawAppMark(pt, r)
-		})
+		trayCanvas(drawAppMark)
 	}, size, size, 1))
 }
+
+var (
+	trayGlyphStyle        = s.Of(s.Font(figureFont), s.FontSize(TrayIconSize*34/64))
+	trayGlyphCompactStyle = s.Of(s.Font(figureFont), s.FontSize(TrayIconSize*26/64))
+)
 
 func drawTrayIcon(pt *ui.Painter, r ui.Rect, glyph string, tile s.Color) {
 	inset := r.W * 3 / 64
 	box := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
 	pt.Fill(box, tile, r.W*15/64)
-	size := r.W * 34 / 64
-	if len([]rune(glyph)) > 2 {
-		size = r.W * 26 / 64
+	compact := len([]rune(glyph)) > 2
+	var styleAttr s.Attr
+	if r.W == TrayIconSize {
+		styleAttr = trayGlyphStyle
+		if compact {
+			styleAttr = trayGlyphCompactStyle
+		}
+	} else {
+		size := r.W * 34 / 64
+		if compact {
+			size = r.W * 26 / 64
+		}
+		styleAttr = s.Of(s.Font(figureFont), s.FontSize(size))
 	}
-	l := pt.ShapeText(glyph, s.Of(s.Font(figureFont), s.FontSize(size)), 0)
+	l := pt.ShapeText(glyph, styleAttr, 0)
 	pt.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2+r.H/64, white)
 }
 

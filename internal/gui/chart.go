@@ -19,13 +19,14 @@ const (
 // chart 以强调色绘制 30 分钟趋势图：均值折线、下方柔和渐变区域、淡色刻度线
 // 与当前最新数据点。缺失读数处保留断口；序列数据与标签均来自 session。
 type chart struct {
-	p    *palette
 	view *meter.TrendView
 }
 
 var (
-	axisLabelStyle  = s.Of(s.Font(textFont), s.FontSize(axisSize), s.FontFeatures(tabular))
-	emptyChartStyle = s.Of(s.Font(textFont), s.FontSize(captionSize))
+	axisLabelStyle    = s.Of(s.Font(textFont), s.FontSize(axisSize), s.FontFeatures(tabular))
+	emptyChartStyle   = s.Of(s.Font(textFont), s.FontSize(captionSize))
+	chartGradientFrom = colors.accent.Alpha(0.16)
+	chartGradientTo   = colors.accent.Alpha(0)
 )
 
 func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
@@ -34,7 +35,7 @@ func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
 		return
 	}
 	px := 1 / pt.Scale()
-	pt.Fill(ui.Rect{X: plot.X, Y: snap(pt, plot.Y+plot.H), W: plot.W, H: px}, ch.p.divider, 0)
+	pt.Fill(ui.Rect{X: plot.X, Y: snap(pt, plot.Y+plot.H), W: plot.W, H: px}, colors.divider, 0)
 	ch.axis(pt, plot)
 	series := ch.view.Series
 	if series == nil || !series.HasData() {
@@ -66,12 +67,12 @@ func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
 	})
 	if latest, ok := series.Latest(); ok {
 		cx, cy := x(series.Now), y(latest)
-		pt.Fill(ui.Rect{X: cx - 5, Y: cy - 5, W: 10, H: 10}, ch.p.group, 5)
-		pt.Fill(ui.Rect{X: cx - 3.5, Y: cy - 3.5, W: 7, H: 7}, ch.p.accent, 3.5)
+		pt.Fill(ui.Rect{X: cx - 5, Y: cy - 5, W: 10, H: 10}, colors.group, 5)
+		pt.Fill(ui.Rect{X: cx - 3.5, Y: cy - 3.5, W: 7, H: 7}, colors.accent, 3.5)
 	}
 	if ch.view.Recorded != "" {
 		l := pt.ShapeText(ch.view.Recorded, axisLabelStyle, 0)
-		pt.Text(l, plot.X+plot.W-l.Width, plot.Y-2, ch.p.ink3)
+		pt.Text(l, plot.X+plot.W-l.Width, plot.Y-2, colors.ink3)
 	}
 }
 
@@ -87,7 +88,7 @@ func (ch chart) axis(pt *ui.Painter, plot ui.Rect) {
 		case len(labels) - 1:
 			lx = plot.X + plot.W - l.Width
 		}
-		pt.Text(l, lx, plot.Y+plot.H+4, ch.p.ink3)
+		pt.Text(l, lx, plot.Y+plot.H+4, colors.ink3)
 	}
 }
 
@@ -96,7 +97,7 @@ func (ch chart) empty(pt *ui.Painter, plot ui.Rect) {
 		return
 	}
 	l := pt.ShapeText(ch.view.Empty, emptyChartStyle, 0)
-	pt.Text(l, plot.X+(plot.W-l.Width)/2, plot.Y+(plot.H-l.Height)/2, ch.p.ink3)
+	pt.Text(l, plot.X+(plot.W-l.Width)/2, plot.Y+(plot.H-l.Height)/2, colors.ink3)
 }
 
 // scale 绘制淡色水平刻度线，并在右侧标出对应数值。
@@ -108,10 +109,10 @@ func (ch chart) scale(pt *ui.Painter, r, plot ui.Rect, ticks []float64, y func(f
 	for _, t := range ticks {
 		ty := snap(pt, y(t))
 		if ty > plot.Y+1 && ty < plot.Y+plot.H-1 {
-			pt.Fill(ui.Rect{X: plot.X, Y: ty, W: plot.W, H: px}, ch.p.faint, 0)
+			pt.Fill(ui.Rect{X: plot.X, Y: ty, W: plot.W, H: px}, colors.faint, 0)
 		}
 		l := pt.ShapeText(tickLabel(t, fractional), axisLabelStyle, 0)
-		pt.Text(l, r.X+r.W-l.Width, ty-l.Height/2, ch.p.ink3)
+		pt.Text(l, r.X+r.W-l.Width, ty-l.Height/2, colors.ink3)
 	}
 }
 
@@ -148,7 +149,7 @@ func (ch chart) run(pt *ui.Painter, plot ui.Rect, buckets []meter.TrendBucket, r
 	x, y func(float64) float32, negative bool) {
 	first := buckets[run[0]]
 	if len(run) == 1 {
-		pt.Fill(ui.Rect{X: x(first.Seconds) - 1.6, Y: y(first.Mean) - 1.6, W: 3.2, H: 3.2}, ch.p.accent, 1.6)
+		pt.Fill(ui.Rect{X: x(first.Seconds) - 1.6, Y: y(first.Mean) - 1.6, W: 3.2, H: 3.2}, colors.accent, 1.6)
 		return
 	}
 	var line, area ui.Path
@@ -168,13 +169,13 @@ func (ch chart) run(pt *ui.Painter, plot ui.Rect, buckets []meter.TrendBucket, r
 		}
 	}
 	area.LineTo(x(buckets[run[len(run)-1]].Seconds), base).Close()
-	from, to := ch.p.accent.Alpha(0.16), ch.p.accent.Alpha(0)
+	from, to := chartGradientFrom, chartGradientTo
 	if negative {
 		from, to = to, from
 	}
 	pt.FillPathGradient(&area, ui.LinearGradient{From: from, To: to, Angle: 180})
 	line.Join(ui.RoundJoin).Cap(ui.RoundCap)
-	pt.StrokePath(&line, 1.6, ch.p.accent)
+	pt.StrokePath(&line, 1.6, colors.accent)
 }
 
 // snap 将坐标对齐到设备像素边界，使细线保持清晰锐利。

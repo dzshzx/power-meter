@@ -13,8 +13,10 @@ import (
 
 // Render 在不打开实际窗口的情况下按指定缩放与深浅外观渲染 m，供 --screenshot 使用。
 func Render(m *Model, scale float32, dark bool) []byte {
-	h := Height(m)
-	tt := ui.NewTesterWith(func() { Build(m) }, Width, float32(h), ui.TesterOptions{Dark: dark})
+	cp := *m
+	cp.state = nil
+	h := Height(&cp)
+	tt := ui.NewTesterWith(func() { Build(&cp) }, Width, float32(h), ui.TesterOptions{Dark: dark})
 	defer tt.Close()
 	tt.SetScale(scale)
 	tt.Frame()
