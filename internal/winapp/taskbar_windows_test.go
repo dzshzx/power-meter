@@ -14,6 +14,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 var (
@@ -31,14 +32,15 @@ var (
 )
 
 const (
-	msgfltRemove       = 2
-	wmApp              = 0x8000
-	wmTestStop         = wmApp + 1
-	wsOverlapped       = 0x00000000
-	seGroupIntegrity   = 0x00000020
-	disableMaxPriv     = 0x1
-	probeExitDelivered = 0
-	probeExitDenied    = 2
+	msgfltRemove               = 2
+	wmApp                      = 0x8000
+	wmTestStop                 = wmApp + 1
+	wsOverlapped               = 0x00000000
+	seGroupIntegrity           = 0x00000020
+	disableMaxPriv             = 0x1
+	securityMandatoryMediumRID = 0x2000
+	probeExitDelivered         = 0
+	probeExitDenied            = 2
 )
 
 // probePostTaskbarCreated 以较低完整性级别运行：向指定句柄发送 TaskbarCreated。
@@ -90,8 +92,9 @@ type winMsg struct {
 }
 
 // TestAllowTaskbarCreated 验证 AllowTaskbarCreated 在 Windows 上可成功放行
-// TaskbarCreated；当测试以提权令牌运行时，进一步用中等完整性子进程实测：
-// 放行前投递会被 UIPI 拒绝，调用 AllowTaskbarCreated 后新建的隐藏顶层窗口能够收到该消息。
+// TaskbarCreated；当测试进程处于高于中等完整性级别且系统开启 UAC（UIPI 生效）时，
+// 进一步用中等完整性子进程实测：放行前投递会被 UIPI 拒绝，调用 AllowTaskbarCreated
+// 后新建的隐藏顶层窗口能够收到该消息。
 func TestAllowTaskbarCreated(t *testing.T) {
 	msg, err := registerWindowMessage(taskbarCreatedMessage)
 	if err != nil {
@@ -100,10 +103,16 @@ func TestAllowTaskbarCreated(t *testing.T) {
 	if msg < 0xC000 || msg > 0xFFFF {
 		t.Fatalf("unexpected registered message id: 0x%x", msg)
 	}
-	if !IsElevated() {
+	t.Cleanup(func() {
+		_, _, _ = procChangeWindowMsgFilter.Call(uintptr(msg), msgfltRemove)
+	})
+
+	rid, ridErr := currentIntegrityRID()
+	if ridErr != nil || rid <= securityMandatoryMediumRID || !uacEnabled() {
 		if err := AllowTaskbarCreated(); err != nil {
 			t.Fatalf("AllowTaskbarCreated: %v", err)
 		}
+		t.Logf("skip cross-integrity UIPI check (integrityRID=0x%x err=%v uac=%v)", rid, ridErr, uacEnabled())
 		return
 	}
 
@@ -111,15 +120,7 @@ func TestAllowTaskbarCreated(t *testing.T) {
 	_, _, _ = procChangeWindowMsgFilter.Call(uintptr(msg), msgfltRemove)
 
 	t.Run("blocked before allow", func(t *testing.T) {
-		hwnd, received, stop := startMessageWindow(t, msg)
-		defer stop()
-		code, err := runMediumIntegrityProbe(t, hwnd)
-		if err != nil {
-			t.Fatalf("run medium integrity probe: %v", err)
-		}
-		if code != probeExitDenied {
-			t.Fatalf("expected UIPI access denied (exit %d), got %d", probeExitDenied, code)
-		}
+		received := probeTaskbarWindow(t, msg, probeExitDenied)
 		select {
 		case <-received:
 			t.Fatalf("message should not be delivered before AllowTaskbarCreated")
@@ -133,21 +134,58 @@ func TestAllowTaskbarCreated(t *testing.T) {
 
 	// 在调用 AllowTaskbarCreated 之后才创建窗口，与 mygo 在 App.Run 内创建隐藏消息窗口的时序一致。
 	t.Run("delivered after allow", func(t *testing.T) {
-		hwnd, received, stop := startMessageWindow(t, msg)
-		defer stop()
-		code, err := runMediumIntegrityProbe(t, hwnd)
-		if err != nil {
-			t.Fatalf("run medium integrity probe: %v", err)
-		}
-		if code != probeExitDelivered {
-			t.Fatalf("expected delivery (exit %d), got %d", probeExitDelivered, code)
-		}
+		received := probeTaskbarWindow(t, msg, probeExitDelivered)
 		select {
 		case <-received:
 		case <-time.After(3 * time.Second):
 			t.Fatalf("window created after AllowTaskbarCreated did not receive TaskbarCreated")
 		}
 	})
+}
+
+func currentIntegrityRID() (uint32, error) {
+	var needed uint32
+	tok := windows.GetCurrentProcessToken()
+	err := windows.GetTokenInformation(tok, windows.TokenIntegrityLevel, nil, 0, &needed)
+	if err != nil && err != windows.ERROR_INSUFFICIENT_BUFFER {
+		return 0, err
+	}
+	buf := make([]byte, needed)
+	if err := windows.GetTokenInformation(tok, windows.TokenIntegrityLevel, &buf[0], needed, &needed); err != nil {
+		return 0, err
+	}
+	tml := (*windows.Tokenmandatorylabel)(unsafe.Pointer(&buf[0]))
+	n := tml.Label.Sid.SubAuthorityCount()
+	if n == 0 {
+		return 0, fmt.Errorf("empty integrity SID")
+	}
+	return tml.Label.Sid.SubAuthority(uint32(n - 1)), nil
+}
+
+func uacEnabled() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`, registry.QUERY_VALUE)
+	if err != nil {
+		return true
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("EnableLUA")
+	if err != nil {
+		return true
+	}
+	return v != 0
+}
+
+func probeTaskbarWindow(t *testing.T, msg, wantCode uint32) <-chan struct{} {
+	t.Helper()
+	hwnd, received := startMessageWindow(t, msg)
+	code, err := runMediumIntegrityProbe(hwnd)
+	if err != nil {
+		t.Fatalf("run medium integrity probe: %v", err)
+	}
+	if code != wantCode {
+		t.Fatalf("expected probe exit %d, got %d", wantCode, code)
+	}
+	return received
 }
 
 var (
@@ -175,7 +213,7 @@ var (
 
 var testClassOnce atomic.Bool
 
-func startMessageWindow(t *testing.T, targetMsg uint32) (uintptr, <-chan struct{}, func()) {
+func startMessageWindow(t *testing.T, targetMsg uint32) (uintptr, <-chan struct{}) {
 	t.Helper()
 	ch := make(chan struct{}, 1)
 	testTargetMsg.Store(targetMsg)
@@ -230,19 +268,19 @@ func startMessageWindow(t *testing.T, targetMsg uint32) (uintptr, <-chan struct{
 	case err := <-errCh:
 		t.Fatal(err)
 	case hwnd := <-ready:
-		return hwnd, ch, func() {
+		t.Cleanup(func() {
 			_, _, _ = procPostMessageW.Call(hwnd, wmTestStop, 0, 0)
 			<-done
 			testReceived.Store(nil)
-		}
+		})
+		return hwnd, ch
 	}
-	return 0, nil, nil
+	return 0, nil
 }
 
 // runMediumIntegrityProbe 使用基于当前令牌降级的中等完整性受限令牌启动当前测试二进制，
 // 向 hwnd 投递 TaskbarCreated 并返回子进程退出码。
-func runMediumIntegrityProbe(t *testing.T, hwnd uintptr) (uint32, error) {
-	t.Helper()
+func runMediumIntegrityProbe(hwnd uintptr) (uint32, error) {
 	var current windows.Token
 	if err := windows.OpenProcessToken(
 		windows.CurrentProcess(),

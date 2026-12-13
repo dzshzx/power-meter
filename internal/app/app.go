@@ -113,6 +113,9 @@ func Run(o Options) int {
 	// 按文档约定切换到 mygo 的 CPU 渲染器（docs/ui/rendering.md），
 	// 每个窗口创建渲染器时会读取该环境变量。
 	_ = os.Setenv("MYGO_GPU", "0")
+	// mygo 创建隐藏应用窗口时未对 TaskbarCreated 放行 UIPI；须在 App.Run 之前
+	// 无条件放行（UIPI 按令牌完整性级别而非管理员组判定），以便高完整性实例恢复
+	// 托盘图标（上游 mygo 改用 ChangeWindowMessageFilterEx 后可删）。
 	_ = winapp.AllowTaskbarCreated()
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.stop() })
 	mygo.App.WhenReady(a.start)
