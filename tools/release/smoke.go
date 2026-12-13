@@ -2,12 +2,15 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"flag"
 	"fmt"
+	"image"
+	"image/color"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -15,7 +18,7 @@ import (
 func runSmoke(args []string) error {
 	fs := flag.NewFlagSet("smoke", flag.ContinueOnError)
 	exe := fs.String("exe", "", "PowerMeter.exe to test")
-	work := fs.String("work", "", "directory for the outputs")
+	work := fs.String("work", "", "empty directory for the outputs")
 	if err := parse(fs, args, "exe", "work"); err != nil {
 		return err
 	}
@@ -23,7 +26,7 @@ func runSmoke(args []string) error {
 }
 
 func smoke(exe, work string) error {
-	if err := os.MkdirAll(work, 0o755); err != nil {
+	if err := emptyDir(work); err != nil {
 		return err
 	}
 	checks := []struct {
@@ -33,8 +36,7 @@ func smoke(exe, work string) error {
 		{"invalid arguments exit 2", smokeInvalid},
 		{"third-party notices", smokeNotices},
 		{"power probe", smokeProbe},
-		{"window screenshot", smokeScreenshot},
-		{"window screenshot at 175%", smokeDPI},
+		{"window screenshots at system DPI and 175%", smokeScreenshot},
 		{"tray preview", smokeTray},
 		{"self-test", smokeSelfTest},
 	}
@@ -83,10 +85,14 @@ func smokeProbe(exe, work string) error {
 	if err != nil {
 		return err
 	}
-	for _, field := range []string{"Elevated token", "EMI", "PawnIO"} {
+	for _, field := range []string{"Elevated token: ", "CPU package (EMI): ", "Platform (PawnIO): ", "WholeSystem_W", "timestamp="} {
 		if !bytes.Contains(report, []byte(field)) {
 			return fmt.Errorf("the report omits %q", field)
 		}
+	}
+
+	if !regexp.MustCompile(`(?m)^\d+\.\d+s\s+(n/a|≈|[-+\d])`).Match(report) {
+		return fmt.Errorf("missing power sample in %s", path)
 	}
 	return nil
 }
@@ -96,22 +102,29 @@ func smokeScreenshot(exe, work string) error {
 	if err := run(exe, "--screenshot", path); err != nil {
 		return err
 	}
-	return checkImage(path, 0)
-}
-
-func smokeDPI(exe, work string) error {
-	path := filepath.Join(work, "dpi.png")
+	if err := checkScreenshot(path, 0); err != nil {
+		return err
+	}
+	path = filepath.Join(work, "dpi.png")
 	if err := run(exe, "--screenshot", path, "168"); err != nil {
 		return err
 	}
+	return checkScreenshot(path, 168)
+}
+
+func checkScreenshot(path string, requested int) error {
 	meta, err := os.ReadFile(path + ".txt")
 	if err != nil {
 		return err
 	}
-	if !strings.HasPrefix(string(meta), "Dpi=168;") {
-		return fmt.Errorf("the screenshot is not at the DPI asked for: %s", meta)
+	var dpi, w, h int
+	_, err = fmt.Sscanf(string(meta), "Dpi=%d; Content=%dx%d", &dpi, &w, &h)
+	if err != nil || dpi < 96 || (requested != 0 && dpi != requested) || w != 392 || h < w {
+		return fmt.Errorf("unexpected %s metadata: %q", path, meta)
 	}
-	return checkImage(path, 0)
+
+	pixels := func(dip int) int { return int(math.Ceil(float64(dip) * float64(dpi) / 96)) }
+	return checkImage(path, image.Pt(pixels(w), pixels(h)))
 }
 
 func smokeTray(exe, work string) error {
@@ -119,24 +132,28 @@ func smokeTray(exe, work string) error {
 	if err := run(exe, "--tray-preview", path, "42", "discharging"); err != nil {
 		return err
 	}
-	return checkImage(path, 64)
+	return checkImage(path, image.Pt(64, 64))
 }
 
 func smokeSelfTest(exe, work string) error {
 	path := filepath.Join(work, "self-test.txt")
 	err := run(exe, "--self-test", path)
-	report, _ := os.ReadFile(path)
+	report, readErr := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("%w\n%s", err, report)
 	}
-	if bytes.Contains(report, []byte("FAIL")) || !bytes.Contains(report, []byte("PASS")) {
-		return errors.New("unexpected report:\n" + string(report))
+	if readErr != nil {
+		return readErr
+	}
+	text := string(report)
+	if strings.Contains(text, "FAIL") || !strings.Contains(text, "PASS  MiSans faces are embedded and register\n") ||
+		!strings.HasSuffix(text, "\n\nPower self test passed.\n") {
+		return fmt.Errorf("unexpected report:\n%s", text)
 	}
 	return nil
 }
 
-// checkImage 解码 PNG 图片；若 width 非零则校验宽度须与之匹配。
-func checkImage(path string, width int) error {
+func checkImage(path string, want image.Point) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -146,8 +163,23 @@ func checkImage(path string, width int) error {
 	if err != nil {
 		return err
 	}
-	if b := img.Bounds(); b.Dx() == 0 || b.Dy() == 0 || width > 0 && b.Dx() != width {
-		return fmt.Errorf("%s is %dx%d", filepath.Base(path), b.Dx(), b.Dy())
+	if got := img.Bounds().Size(); got != want {
+		return fmt.Errorf("%s is %v, want %v", path, got, want)
 	}
-	return nil
+
+	var first color.Color
+	for y := want.Y / 4; y < 3*want.Y/4; y++ {
+		for x := want.X / 4; x < 3*want.X/4; x++ {
+			pixel := img.At(x, y)
+			_, _, _, a := pixel.RGBA()
+			if a != 0xffff {
+				continue
+			}
+			if first != nil && first != pixel {
+				return nil
+			}
+			first = pixel
+		}
+	}
+	return fmt.Errorf("%s has no visible contrast", path)
 }

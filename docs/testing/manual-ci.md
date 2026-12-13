@@ -10,13 +10,14 @@ go tool mygo build -platform windows/amd64
 随后把这份精确产物交给一次性托管 Windows runner（具备管理员权限，跑完即销毁）执行：
 
 ```sh
-go test -count=1 ./...
-POWERMETER_LIVE=1 go test -count=1 ./internal/autostart
-go run ./tools/release smoke -exe dist/windows-amd64/PowerMeter.exe -work <dir>
+POWERMETER_LIVE=1 go test -count=1 ./...
+go run ./tools/release smoke -exe dist/windows-amd64/PowerMeter.exe -work "$RUNNER_TEMP/smoke"
 go run ./tools/release install-test -version 0.0.0 -build dist/windows-amd64
 ```
 
-Release 工作流仅在开启 `gate` 参数时才运行两条 `go test` 命令和 Linux 侧检查任务（见 `docs/release.md`）；冒烟测试与安装器实测则每次发版都会对即将发布的产物执行。
+Release 工作流仅在开启 `gate` 参数时才运行 Windows Go 测试和 Linux 侧检查任务（见 `docs/release.md`）；冒烟测试与安装器实测则每次发版都会对即将发布的产物执行。
+
+冒烟测试需要空的输出目录，只有冒烟测试失败时工作流才上传诊断文件。传感器测试接受没有电池或驱动的主机，但不可用的读数必须说明原因。
 
 ## 本地运行
 

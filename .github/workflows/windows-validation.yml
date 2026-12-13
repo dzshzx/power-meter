@@ -96,17 +96,11 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Test on Windows
-        if: ${{ !inputs.skip_gate }}
-        run: go test -count=1 ./...
-
-      # The runner is elevated and thrown away afterwards: the live tests may
-      # register tasks and write below Program Files.
-      - name: Test autostart against Task Scheduler
+      - name: Test on Windows with Task Scheduler and available sensors
         if: ${{ !inputs.skip_gate }}
         env:
           POWERMETER_LIVE: "1"
-        run: go test -count=1 ./internal/autostart
+        run: go test -count=1 ./...
 
       - name: Fetch the build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -115,6 +109,7 @@ jobs:
           path: dist/windows-amd64
 
       - name: Smoke-test the executable
+        id: smoke
         run: go run ./tools/release smoke -exe dist/windows-amd64/PowerMeter.exe -work "$RUNNER_TEMP/smoke"
 
       - name: Install, reinstall and uninstall
@@ -123,7 +118,7 @@ jobs:
         run: go run ./tools/release install-test -version "$VERSION" -build dist/windows-amd64
 
       - name: Save smoke outputs
-        if: always()
+        if: failure() && steps.smoke.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: smoke

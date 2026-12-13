@@ -186,7 +186,7 @@ func emptyDir(dir string) error {
 		return err
 	}
 	if len(entries) > 0 {
-		return fmt.Errorf("%s must be empty: it receives only release assets", dir)
+		return fmt.Errorf("%s must be empty", dir)
 	}
 	return nil
 }
