@@ -131,13 +131,13 @@ func screenshot(path string, dpi int) error {
 	session := meter.NewSession(settings.Mode())
 	session.Observe(sources.Capture())
 	time.Sleep(time.Second)
-	m := &gui.Model{
+	m := gui.NewModel(gui.ModelInit{
 		View:     session.Observe(sources.Capture()),
 		Mode:     session.Mode(),
 		Pinned:   true,
 		Elevated: winapp.IsElevated(),
 		Language: i18n.Preference(),
-	}
+	})
 	if err := os.WriteFile(path, gui.Render(m, float32(dpi)/96, darkAppearance()), 0o644); err != nil {
 		return err
 	}

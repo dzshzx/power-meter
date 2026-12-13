@@ -45,7 +45,8 @@ type app struct {
 	opts    Options
 	session *meter.Session
 	sources *sensors.Sources
-	model   gui.Model
+	state   gui.ModelInit
+	model   *gui.Model
 	// win 在首次显示后保存窗口实例，否则为 nil。
 	win    *mygo.Window
 	tray   *mygo.Tray
@@ -88,28 +89,29 @@ func Run(o Options) int {
 		OnManualResult: a.onManualUpdateResult,
 		OnInstalled:    func() { mygo.RunOnMain(mygo.App.Quit) },
 	})
-	a.model = gui.Model{
+	a.state = gui.ModelInit{
+		View:            a.session.Render(),
 		Mode:            a.session.Mode(),
 		Pinned:          true,
 		Elevated:        o.Elevated,
 		Language:        i18n.Preference(),
 		ElevationNotice: o.ElevationNotice,
 		Update:          toGUIUpdate(a.updater.State()),
+		Actions: gui.Actions{
+			SetMode:       a.setMode,
+			SetPinned:     a.setPinned,
+			Minimize:      a.hide,
+			Close:         mygo.App.Quit,
+			SetAutostart:  a.setStartup,
+			SetLanguage:   a.setLanguage,
+			Elevate:       a.elevate,
+			CheckUpdate:   a.checkUpdate,
+			StartUpdate:   a.updater.StartDownloadAndInstall,
+			SkipUpdate:    a.updater.Skip,
+			DismissUpdate: a.updater.Dismiss,
+		},
 	}
-	a.model.View = a.session.Render()
-	a.model.Actions = gui.Actions{
-		SetMode:       a.setMode,
-		SetPinned:     a.setPinned,
-		Minimize:      a.hide,
-		Close:         mygo.App.Quit,
-		SetAutostart:  a.setStartup,
-		SetLanguage:   a.setLanguage,
-		Elevate:       a.elevate,
-		CheckUpdate:   a.checkUpdate,
-		StartUpdate:   a.updater.StartDownloadAndInstall,
-		SkipUpdate:    a.updater.Skip,
-		DismissUpdate: a.updater.Dismiss,
-	}
+	a.model = gui.NewModel(a.state)
 	// 按文档约定切换到 mygo 的 CPU 渲染器（docs/ui/rendering.md），
 	// 每个窗口创建渲染器时会读取该环境变量。
 	_ = os.Setenv("MYGO_GPU", "0")
@@ -164,16 +166,16 @@ func (a *app) start() {
 func (a *app) openWindow() {
 	a.win = mygo.NewWindow(mygo.WindowOptions{
 		Title:             i18n.AppName(),
-		Content:           ui.View(func() { gui.Build(&a.model) }),
+		Content:           ui.View(func() { gui.Build(a.model) }),
 		Width:             gui.Width,
-		Height:            gui.Height(&a.model),
+		Height:            gui.Height(a.model),
 		UseContentSize:    true,
 		Frameless:         true,
 		DisableShadow:     true,
 		DisableResize:     true,
 		DisableMaximize:   true,
 		DisableFullScreen: true,
-		AlwaysOnTop:       a.model.Pinned,
+		AlwaysOnTop:       a.state.Pinned,
 	})
 	_ = winapp.BlendPixels(a.win.NativeHandle())
 	_ = a.win.SetIcon(gui.AppIcon(256))
@@ -217,13 +219,12 @@ func (a *app) read() (s *power.Snapshot, failure string) {
 	return a.sources.Capture(), ""
 }
 
-// present 将新视图应用到窗口模型、窗口高度与托盘。仅限主线程调用。
+// present 将新视图应用到应用快照，并在窗口可见时写入模型信号，同时调整窗口高度与托盘。仅限主线程调用。
 // 窗口隐藏在托盘期间只保存最新快照而不触发界面信号与重绘请求，待再次显示时由 show 同步。
 func (a *app) present(v *meter.View) {
+	a.state.View = v
 	if a.shows() {
-		a.model.SetView(v)
-	} else {
-		a.model.View = v
+		a.model.View.Set(v)
 	}
 	a.resize()
 	a.updateTray()
@@ -239,7 +240,7 @@ func (a *app) resize() {
 	}
 	x, y := a.win.Position()
 	d := mygo.Screen.DisplayNearestPoint(mygo.Point{X: x, Y: y})
-	f := fit{content: gui.Height(&a.model), area: d.WorkArea, scale: d.ScaleFactor}
+	f := fit{content: gui.Height(a.model), area: d.WorkArea, scale: d.ScaleFactor}
 	if f == a.fitted {
 		return
 	}
@@ -270,7 +271,7 @@ func fitHeight(content, workHeight int) int {
 // setInputRegion 让面板周围用于绘制阴影的透明区域不拦截鼠标事件，
 // 点击可直接穿透到下方窗口。
 func (a *app) setInputRegion() {
-	x, y, w, h := gui.Panel(&a.model)
+	x, y, w, h := gui.Panel(a.model)
 	a.win.SetInputRegion([]mygo.Rectangle{{X: x, Y: y, Width: w, Height: h}})
 }
 
@@ -278,23 +279,30 @@ func (a *app) setMode(m meter.Mode) {
 	if m != a.session.Mode() {
 		_ = settings.SaveMode(m)
 	}
+	a.state.Mode = m
 	if a.shows() {
-		a.model.SetMode(m)
-	} else {
-		a.model.Mode = m
+		a.model.Mode.Set(m)
 	}
 	a.present(a.session.SetMode(m))
 	a.checkMenu()
 }
 
 func (a *app) setPinned(on bool) {
-	a.model.SetPinned(on)
-	a.win.SetAlwaysOnTop(on)
+	a.state.Pinned = on
+	if a.shows() {
+		a.model.Pinned.Set(on)
+	}
+	if a.win != nil {
+		a.win.SetAlwaysOnTop(on)
+	}
 }
 
 // hide 将窗口收进托盘：再次显示前不在任务栏出现图标。
 func (a *app) hide() {
-	a.model.SetSettingsOpen(false)
+	a.state.SettingsOpen = false
+	if a.shows() {
+		a.model.SettingsOpen.Set(false)
+	}
 	a.win.Hide()
 	// 窗口停止绘制两秒后，mygo 会释放其帧缓冲（见 ui 包中的 frameIdle）；
 	// 随后主动归还空闲内存给系统，避免常驻托盘时等待数分钟后的下次 GC。
@@ -303,9 +311,10 @@ func (a *app) hide() {
 
 func (a *app) show() {
 	if a.win == nil {
+		a.syncModel()
 		a.openWindow()
-	} else {
-		a.model.Sync()
+	} else if !a.shows() {
+		a.syncModel()
 	}
 	a.win.Show()
 	if a.win.IsMinimized() {
@@ -315,15 +324,27 @@ func (a *app) show() {
 	a.win.Focus()
 }
 
+// syncModel 将应用内部快照同步到模型信号，供隐藏窗口重新显示或首次创建前批量追平状态。
+func (a *app) syncModel() {
+	a.model.View.Set(a.state.View)
+	a.model.Mode.Set(a.state.Mode)
+	a.model.Pinned.Set(a.state.Pinned)
+	a.model.Language.Set(a.state.Language)
+	a.model.Autostart.Set(a.state.Autostart)
+	a.model.ElevationNotice.Set(a.state.ElevationNotice)
+	a.model.StartupNotice.Set(a.state.StartupNotice)
+	a.model.SettingsOpen.Set(a.state.SettingsOpen)
+	a.model.Update.Set(a.state.Update)
+}
+
 func (a *app) setLanguage(lang string) {
 	if err := i18n.Select(lang); err != nil {
 		return
 	}
 	_ = settings.SaveLanguage(lang)
+	a.state.Language = lang
 	if a.shows() {
-		a.model.SetLanguage(lang)
-	} else {
-		a.model.Language = lang
+		a.model.Language.Set(lang)
 	}
 	if a.win != nil {
 		a.win.SetTitle(i18n.AppName())
@@ -342,7 +363,10 @@ func (a *app) elevate() {
 		mygo.App.Quit()
 		return
 	}
-	a.model.SetElevationNotice(r.Message)
+	a.state.ElevationNotice = r.Message
+	if a.shows() {
+		a.model.ElevationNotice.Set(r.Message)
+	}
 	a.resize()
 }
 
@@ -361,12 +385,11 @@ func (a *app) setStartup(on bool) {
 		return
 	}
 	a.startupBusy = true
-	cur := a.model.Autostart
+	cur := a.state.Autostart
 	cur.Enabled = false
+	a.state.Autostart = cur
 	if a.shows() {
-		a.model.SetAutostart(cur)
-	} else {
-		a.model.Autostart = cur
+		a.model.Autostart.Set(cur)
 	}
 	if a.menu != nil {
 		a.menu.ItemByID("autostart").SetEnabled(false)
@@ -414,17 +437,17 @@ func (a *app) applyStartup(s autostart.Status) {
 	if msg == "" {
 		msg, confirmed = a.lastChange, a.lastDone
 	}
+	sn := gui.StartupNotice{Text: msg, Confirmed: confirmed}
+	a.state.Autostart = as
+	a.state.StartupNotice = sn
 	if a.shows() {
-		a.model.SetAutostart(as)
-		a.model.SetStartupNotice(msg, confirmed)
-	} else {
-		a.model.Autostart = as
-		a.model.StartupNotice, a.model.StartupConfirmed = msg, confirmed
+		a.model.Autostart.Set(as)
+		a.model.StartupNotice.Set(sn)
 	}
 	if a.menu != nil {
 		item := a.menu.ItemByID("autostart")
-		item.SetChecked(a.model.Autostart.Checked)
-		item.SetEnabled(a.model.Autostart.Enabled)
+		item.SetChecked(as.Checked)
+		item.SetEnabled(as.Enabled)
 	}
 	a.resize()
 }
@@ -434,7 +457,10 @@ func (a *app) checkUpdate() {
 		return
 	}
 	if a.updater.State().Busy() {
-		a.model.SetSettingsOpen(false)
+		a.state.SettingsOpen = false
+		if a.shows() {
+			a.model.SettingsOpen.Set(false)
+		}
 		a.show()
 	}
 	a.updater.CheckManual()
@@ -446,21 +472,22 @@ func (a *app) onUpdateChange(s updater.State) {
 		return
 	default:
 	}
-	mygo.RunOnMain(func() {
-		u := toGUIUpdate(s)
-		if a.shows() {
-			a.model.SetUpdate(u)
-			if s.DialogOpen {
-				a.model.SetSettingsOpen(false)
-			}
-		} else {
-			a.model.Update = u
-			if s.DialogOpen {
-				a.model.SettingsOpen = false
-			}
+	mygo.RunOnMain(func() { a.applyUpdate(s) })
+}
+
+func (a *app) applyUpdate(s updater.State) {
+	u := toGUIUpdate(s)
+	a.state.Update = u
+	if s.DialogOpen {
+		a.state.SettingsOpen = false
+	}
+	if a.shows() {
+		a.model.Update.Set(u)
+		if s.DialogOpen {
+			a.model.SettingsOpen.Set(false)
 		}
-		a.syncUpdateMenu()
-	})
+	}
+	a.syncUpdateMenu()
 }
 
 func (a *app) onManualUpdateResult(res updater.ManualResult) {
@@ -473,10 +500,12 @@ func (a *app) onManualUpdateResult(res updater.ManualResult) {
 	mygo.RunOnMain(func() {
 		visible = a.shows()
 		if res.Outcome == updater.OutcomeAvailable {
-			a.model.SetSettingsOpen(false)
-			u := a.model.Update
-			u.DialogOpen = true
-			a.model.SetUpdate(u)
+			a.state.SettingsOpen = false
+			a.state.Update.DialogOpen = true
+			if visible {
+				a.model.SettingsOpen.Set(false)
+				a.model.Update.Set(a.state.Update)
+			}
 			a.show()
 		}
 	})

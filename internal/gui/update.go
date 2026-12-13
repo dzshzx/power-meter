@@ -51,38 +51,38 @@ func (u Update) Busy() bool {
 }
 
 // updateRow 在设置浮层中绘制“检查更新”行，右侧使用固定宽度槽位避免切换状态时跳动。
-func updateRow(ms *modelState) {
+func updateRow(m *Model) {
 	ui.ButtonBase().Style(
 		s.Height(settingsRow),
 		s.Padding(0, groupPadding, 0, groupPadding),
 		s.Align(s.Center),
 		s.Hover(s.Background(colors.hover)),
 		s.Pressed(s.Background(colors.press)),
-	).Disabled(func() bool { return ms.update.Get().Phase == UpdateChecking }).
+	).Disabled(func() bool { return m.Update.Get().Phase == UpdateChecking }).
 		DimDisabled(false).
 		FocusRing(false).
-		Label(ms.tr("检查更新")).
+		Label(m.tr("检查更新")).
 		Tooltip(func() string {
-			u := ms.update.Get()
+			u := m.Update.Get()
 			if u.Phase == UpdateError {
 				return u.ErrorText
 			}
 			return ""
 		}).
 		OnClick(func() {
-			if fn := ms.m.Actions.CheckUpdate; fn != nil {
+			if fn := m.Actions.CheckUpdate; fn != nil {
 				fn()
 			}
 		}).
 		Children(func() {
-			label(ms.tr("检查更新"), bodySize, colors.ink)
-			ui.Show(func() bool { return ms.update.Get().HasBadge }, func() {
+			label(m.tr("检查更新"), bodySize, colors.ink)
+			ui.Show(func() bool { return m.Update.Get().HasBadge }, func() {
 				badgeDot(colors.danger).Style(s.Margin(0, 0, 0, 6))
 			})
 			ui.Spacer()
 			status := ui.NewMemo(func() updateStatus {
-				ms.language.Get()
-				return updateRowStatus(ms.update.Get())
+				m.Language.Get()
+				return updateRowStatus(m.Update.Get())
 			})
 			ui.Row().Style(s.MinWidth(72), s.Justify(s.End), s.Align(s.Center)).Children(func() {
 				label(
@@ -124,7 +124,7 @@ func badgeDot(color s.Color) ui.Element {
 
 // updateDialog 按 Miuix SuperDialog 风格在主面板上方叠加居中的大圆角更新卡片：
 // 顶部居中标题与版本胶囊，中部滚动区展示更新说明与错误提示，底部固定 Miuix 实心圆角按钮组。
-func updateDialog(ms *modelState) {
+func updateDialog(m *Model) {
 	ui.Overlay(func() {
 		ui.Column().Style(
 			s.Position(s.Absolute),
@@ -135,12 +135,12 @@ func updateDialog(ms *modelState) {
 			s.Font(textFont),
 			s.TextColor(colors.ink),
 		).Draw(shape(scrimColor, panelRadius)).Children(func() {
-			updateCard(ms)
+			updateCard(m)
 		})
 	})
 }
 
-func updateCard(ms *modelState) {
+func updateCard(m *Model) {
 	ui.Column().Style(
 		s.Width(panelWidth-32),
 		s.Padding(20, 20, 18, 20),
@@ -150,14 +150,14 @@ func updateCard(ms *modelState) {
 	).Draw(outlined(colors.popup, colors.border, dialogRadius)).Children(func() {
 		// Miuix 对话框顶部居中标题与版本胶囊
 		ui.Column().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-			ui.Text(ms.tr("发现新版本")).Style(s.Font(figureFont), s.FontSize(17), s.TextColor(colors.ink), s.SingleLine(true))
+			ui.Text(m.tr("发现新版本")).Style(s.Font(figureFont), s.FontSize(17), s.TextColor(colors.ink), s.SingleLine(true))
 			ui.Row().Style(
 				s.Padding(3, 10, 3, 10),
 				s.Radius(999),
 				s.Background(colors.accentSoft),
 			).Children(func() {
 				ui.Text(func() string {
-					u := ms.update.Get()
+					u := m.Update.Get()
 					if u.CurrentVersion != "" {
 						return "v" + u.CurrentVersion + " → v" + u.LatestVersion
 					}
@@ -170,10 +170,10 @@ func updateCard(ms *modelState) {
 					s.SingleLine(true),
 				)
 			})
-			ui.Show(func() bool { return ms.update.Get().PublishedAt != "" }, func() {
+			ui.Show(func() bool { return m.Update.Get().PublishedAt != "" }, func() {
 				label(func() string {
-					ms.language.Get()
-					return i18n.Format("发布时间：{0}", ms.update.Get().PublishedAt)
+					m.Language.Get()
+					return i18n.Format("发布时间：{0}", m.Update.Get().PublishedAt)
 				}, captionSize, colors.ink2).Style(s.FontFeatures(tabular))
 			})
 		})
@@ -186,14 +186,14 @@ func updateCard(ms *modelState) {
 			ui.ScrollView().Style(s.Grow(1)).Children(func() {
 				ui.Column().Style(s.Gap(8)).Children(func() {
 					ui.Text(func() string {
-						ms.language.Get()
-						if notes := ms.update.Get().Changelog; notes != "" {
+						m.Language.Get()
+						if notes := m.Update.Get().Changelog; notes != "" {
 							return notes
 						}
 						return i18n.Get("暂无更新说明。")
 					}).Style(s.Font(textFont), s.FontSize(13), s.LineHeight(1.55), s.TextColor(colors.inkSoft))
-					ui.Show(func() bool { return ms.update.Get().ErrorText != "" }, func() {
-						ui.Text(func() string { return ms.update.Get().ErrorText }).Style(
+					ui.Show(func() bool { return m.Update.Get().ErrorText != "" }, func() {
+						ui.Text(func() string { return m.Update.Get().ErrorText }).Style(
 							s.Font(textFont),
 							s.FontSize(captionSize),
 							s.LineHeight(1.45),
@@ -204,17 +204,17 @@ func updateCard(ms *modelState) {
 			})
 		})
 		// 底部固定操作区：Miuix 实心圆角主按钮 + 灰底圆角次按钮行
-		updatePrimaryButton(ms)
-		updateSecondaryRow(ms)
+		updatePrimaryButton(m)
+		updateSecondaryRow(m)
 	})
 }
 
-func updatePrimaryButton(ms *modelState) {
+func updatePrimaryButton(m *Model) {
 	text := func() string {
-		ms.language.Get()
-		return updatePrimaryText(ms.update.Get())
+		m.Language.Get()
+		return updatePrimaryText(m.Update.Get())
 	}
-	busy := func() bool { return ms.update.Get().Busy() }
+	busy := func() bool { return m.Update.Get().Busy() }
 	var btn ui.Element
 	ui.ButtonBase().Ref(&btn).Style(
 		s.Height(42),
@@ -225,11 +225,11 @@ func updatePrimaryButton(ms *modelState) {
 		s.Pressed(s.Background(primaryPress)),
 		s.Disabled(s.Background(colors.accentSoft)),
 	).Disabled(busy).DimDisabled(false).FocusRing(false).Label(text).OnClick(func() {
-		if ms.m.Actions.StartUpdate != nil {
-			ms.m.Actions.StartUpdate()
+		if m.Actions.StartUpdate != nil {
+			m.Actions.StartUpdate()
 		}
 	}).Draw(func(pt *ui.Painter, r ui.Rect) {
-		u := ms.update.Peek()
+		u := m.Update.Peek()
 		if u.Phase == UpdateDownloading && u.Progress > 0 {
 			w := r.W * min(max(u.Progress, 0), 1)
 			if w < buttonRadius*2 {
@@ -244,7 +244,7 @@ func updatePrimaryButton(ms *modelState) {
 			s.Font(mediumFont),
 			s.FontSize(bodySize),
 			s.TextColor(func() s.Color {
-				u := ms.update.Get()
+				u := m.Update.Get()
 				if u.Phase == UpdateDownloading && u.Progress < 0.5 {
 					return colors.accentText
 				}
@@ -255,7 +255,7 @@ func updatePrimaryButton(ms *modelState) {
 		)
 	})
 	ui.Effect(func() {
-		ms.update.Get()
+		m.Update.Get()
 		btn.Repaint()
 	})
 }
@@ -278,11 +278,11 @@ func updatePrimaryText(u Update) string {
 	}
 }
 
-func updateSecondaryRow(ms *modelState) {
-	busy := func() bool { return ms.update.Get().Busy() }
+func updateSecondaryRow(m *Model) {
+	busy := func() bool { return m.Update.Get().Busy() }
 	ui.Row().Style(s.Height(38), s.Gap(10)).Children(func() {
-		secondaryAction(ms.tr("跳过此版本"), busy, ms.m.Actions.SkipUpdate)
-		secondaryAction(ms.tr("稍后"), busy, ms.m.Actions.DismissUpdate)
+		secondaryAction(m.tr("跳过此版本"), busy, m.Actions.SkipUpdate)
+		secondaryAction(m.tr("稍后"), busy, m.Actions.DismissUpdate)
 	})
 }
 

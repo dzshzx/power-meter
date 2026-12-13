@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"image"
 	"image/png"
-	"sync"
 
 	"github.com/dzshzx/power-meter/internal/fonts"
 	"github.com/dzshzx/power-meter/internal/power"
@@ -16,34 +15,10 @@ import (
 const TrayIconSize = 64
 
 // TrayIcon 绘制托盘图标：在对应供电状态底色的圆角磁贴上绘制白色功率数字。
-// 内部复用 mygo 渲染器，仅限主线程（或非并发窗口运行期间）调用。
+// 内部使用 ui.Render 直接在主线程离屏渲染并编码为 PNG。
 func TrayIcon(glyph string, accent power.Accent) []byte {
 	ensureFonts()
-	p := &trayPainter
-	p.Lock()
-	defer p.Unlock()
-	p.image = trayImage{glyph: glyph, tile: trayTile(accent)}
-	if p.tester == nil {
-		p.tester = ui.NewTester(func() {
-			trayCanvas(func(pt *ui.Painter, r ui.Rect) {
-				drawTrayIcon(pt, r, p.image.glyph, p.image.tile)
-			}).Ref(&p.box)
-		}, TrayIconSize, TrayIconSize)
-	} else {
-		p.box.Repaint()
-		p.tester.Frame()
-	}
-	return encode(p.tester.Image())
-}
-
-// trayPainter 复用进程级单个渲染器持续绘制每一帧托盘图标：读取 Psys 时托盘图标每秒
-// 都会刷新，复用单个渲染器可避免每次重绘反复创建和回收画布与文本系统（内存回归测试见
-// internal/gui/tray_windows_test.go，历史背景见 egoist/mygo#1902）。
-var trayPainter struct {
-	sync.Mutex
-	tester *ui.Tester
-	box    ui.Element
-	image  trayImage
+	return encode(ui.Render(trayImage{glyph: glyph, tile: trayTile(accent)}.view, TrayIconSize, TrayIconSize, 1))
 }
 
 // trayImage 表示单张托盘图标要绘制的内容。
@@ -58,9 +33,9 @@ func (m trayImage) view() {
 	})
 }
 
-func trayCanvas(draw func(*ui.Painter, ui.Rect)) ui.Element {
+func trayCanvas(draw func(*ui.Painter, ui.Rect)) {
 	ui.Current().SetTheme(transparentTheme)
-	return ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(draw)
+	ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(draw)
 }
 
 // AppIcon 按指定像素尺寸绘制应用标志，用于窗口标题栏、安装程序及首帧读数前的托盘图标。
