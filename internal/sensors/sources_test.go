@@ -100,22 +100,27 @@ func TestStatuses(t *testing.T) {
 	}
 }
 
+func assertReportContains(t *testing.T, report string, fields ...string) {
+	t.Helper()
+	for _, field := range fields {
+		if !strings.Contains(report, field) {
+			t.Errorf("missing %q in report:\n%s", field, report)
+		}
+	}
+}
+
 func TestProbeReport(t *testing.T) {
 	clock := newClock()
 	src := fixture(clock, charging, pawnSensor(&fakeMSR{pkgStep: 36 * 16384, psysStep: 45 * 16384}, clock))
 	got := probe(src, 2, true, clock.sleep)
 	got = strings.Join(strings.Fields(got), " ")
-	for _, field := range []string{
+	assertReportContains(t, got,
 		"Elevated token: True", "Platform (PawnIO): 可用",
 		"Battery_W CpuPkg_W Platform_W WholeSystem_W",
 		"EMI channels: RAPL_Package0_PKG, RAPL_Package0_DRAM", "EMI discovery errors: (none)",
 		"timestamp=2026-11-19T20:00:02.0000000+08:00; elapsed=2.000s",
 		"timestamp=2026-11-19T20:00:03.0000000+08:00; elapsed=3.000s",
-	} {
-		if !strings.Contains(got, field) {
-			t.Errorf("missing %q in report:\n%s", field, got)
-		}
-	}
+	)
 	for _, field := range []string{
 		"timestamp=", "supply=ExternalPowerCharging", "active_batteries=1;",
 		"battery_voltage=16.500 V", "battery_current_estimate=≈ 1.696 A",
@@ -138,7 +143,7 @@ func TestProbeReportUnavailable(t *testing.T) {
 	src.emi = newEMISensor(&clockEMI{clock: clock, start: clock.now(), pWhPerSec: 1e10, unreadables: []string{`\\?\emi#2`}})
 	clock.t = clock.t.Add(100 * time.Millisecond)
 	got := probe(src, 1, false, clock.sleep)
-	for _, field := range []string{
+	assertReportContains(t, got,
 		"Elevated token: False", "Platform (PawnIO): 需要以管理员身份运行才能读取平台功率",
 		`EMI discovery errors: \\?\emi#2: IOCTL_EMI_GET_VERSION 失败`,
 		"elapsed=2.100s", "supply=BatteryDischarging", "battery_voltage=15.462 V",
@@ -147,11 +152,7 @@ func TestProbeReportUnavailable(t *testing.T) {
 		" 36.00 [available=true; window=1.000s; source=EMI RAPL_Package0_PKG]",
 		"n/a (需要以管理员身份运行才能读取平台功率)",
 		" 17.08 [available=true; window=unknown; source=电池端放电功率] (系统负载功率)",
-	} {
-		if !strings.Contains(got, field) {
-			t.Errorf("missing %q in report:\n%s", field, got)
-		}
-	}
+	)
 }
 
 func TestDescribe(t *testing.T) {

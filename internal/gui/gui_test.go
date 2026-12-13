@@ -62,8 +62,10 @@ func (r *recorder) click(t *testing.T, tt *ui.Tester, label string, want ...stri
 
 func (r *recorder) view() { Build(r.model) }
 
-func (r *recorder) tester() *ui.Tester {
-	return ui.NewTester(r.view, Width, float32(Height(r.model)))
+func (r *recorder) tester(t *testing.T) *ui.Tester {
+	tt := ui.NewTester(r.view, Width, float32(Height(r.model)))
+	t.Cleanup(tt.Close)
+	return tt
 }
 
 func assertReactiveClean(t *testing.T, tt *ui.Tester) {
@@ -97,7 +99,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
 		for _, scenario := range scenarios {
 			r := newRecorder(scenario)
-			tt := r.tester()
+			tt := r.tester(t)
 			m := r.model
 			wantNotice := scenario == "unavailable"
 			if got := m.notice() != ""; got != wantNotice {
@@ -175,7 +177,7 @@ func count(texts []string, s string) int {
 
 func TestFullWindowCaptions(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
-		tt := newRecorder("idle").tester()
+		tt := newRecorder("idle").tester(t)
 		for _, key := range []string{"10 分钟均值", "5 分钟峰值"} {
 			if !tt.HasText(i18n.Get(key)) {
 				t.Errorf("a full window has the concise caption %q: %q", i18n.Get(key), tt.Texts())
@@ -185,8 +187,7 @@ func TestFullWindowCaptions(t *testing.T) {
 		tt.Close()
 
 		warming := newRecorder("warming")
-		tt = warming.tester()
-		defer tt.Close()
+		tt = warming.tester(t)
 		avg, peak := warming.model.View.Peek().AverageCaption, warming.model.View.Peek().PeakCaption
 		if !strings.Contains(avg, i18n.Format("{0}分", "2")) && !strings.Contains(avg, "2m") ||
 			!tt.HasText(avg) || !tt.HasText(peak) || strings.HasPrefix(warming.model.View.Peek().AverageValue, "--") {
@@ -199,7 +200,7 @@ func TestFullWindowCaptions(t *testing.T) {
 func TestActions(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
 		r := newRecorder("unavailable")
-		tt := r.tester()
+		tt := r.tester(t)
 		r.click(t, tt, i18n.Get("置顶"), "pin false")
 		r.click(t, tt, i18n.Get("最小化"), "minimize")
 		r.click(t, tt, i18n.Get("关闭"), "close")
@@ -213,14 +214,13 @@ func TestActions(t *testing.T) {
 		r.click(t, tt, i18n.Get("语言")+" / Language")
 		r.click(t, tt, "English", "language en")
 		assertReactiveClean(t, tt)
-		tt.Close()
 	})
 }
 
 func TestElevatedWindowOffersNoRestart(t *testing.T) {
 	r := newRecorder("unavailable")
 	r.model.Elevated = true
-	tt := r.tester()
+	tt := r.tester(t)
 	if tt.HasText(i18n.Get("以管理员身份重新启动")) || r.model.offersElevation() {
 		t.Error("an elevated window offers no restart")
 	}
@@ -231,7 +231,6 @@ func TestElevatedWindowOffersNoRestart(t *testing.T) {
 		t.Errorf("elevated settings show the mode without the restart: %q", tt.Texts())
 	}
 	assertReactiveClean(t, tt)
-	tt.Close()
 }
 
 // startupEnabled 为开启自启后展示的确认提示文案。
@@ -261,8 +260,7 @@ func TestDisabledAutostartIgnoresClicks(t *testing.T) {
 	r := newRecorder("idle")
 	r.model.Autostart.Set(Autostart{Enabled: false, Tooltip: "why"})
 	r.model.SettingsOpen.Set(true)
-	tt := r.tester()
-	defer tt.Close()
+	tt := r.tester(t)
 	r.click(t, tt, i18n.Get("开机自启"))
 	assertReactiveClean(t, tt)
 }
@@ -270,13 +268,13 @@ func TestDisabledAutostartIgnoresClicks(t *testing.T) {
 func TestUpdateInteractions(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
 		r := previewRecorder("settings-update")
-		tt := r.tester()
+		tt := r.tester(t)
 		r.click(t, tt, i18n.Get("检查更新"), "check")
 		assertReactiveClean(t, tt)
 		tt.Close()
 
 		r = previewRecorder("update-available")
-		tt = r.tester()
+		tt = r.tester(t)
 		for _, want := range []string{i18n.Get("发现新版本"), "v1.6.7 → v1.6.8", i18n.Format("发布时间：{0}", "2026-12-03 16:00")} {
 			if !tt.HasText(want) {
 				t.Errorf("update dialog missing %q in %q", want, tt.Texts())
@@ -289,8 +287,7 @@ func TestUpdateInteractions(t *testing.T) {
 		tt.Close()
 
 		r = previewRecorder("update-downloading")
-		tt = r.tester()
-		defer tt.Close()
+		tt = r.tester(t)
 		r.click(t, tt, i18n.Format("下载中 {0}", "62%"))
 		r.click(t, tt, i18n.Get("跳过此版本"))
 		r.click(t, tt, i18n.Get("稍后"))
@@ -312,8 +309,7 @@ func TestRetainedSignalUpdates(t *testing.T) {
 	defer func() { _ = i18n.Select(i18n.Chinese) }()
 
 	r := newRecorder("idle")
-	tt := r.tester()
-	defer tt.Close()
+	tt := r.tester(t)
 
 	chargingView, _ := fixture("charging")
 	chargingView.Headline.Text = "≈ 47.26 W"
@@ -556,8 +552,7 @@ func TestTrayIconUpdatesInsideUIHandler(t *testing.T) {
 	r.model.Actions.SetMode = func(meter.Mode) {
 		during = TrayIcon("18", power.AccentDischarging)
 	}
-	tt := r.tester()
-	defer tt.Close()
+	tt := r.tester(t)
 	if err := tt.Click("电池端"); err != nil {
 		t.Fatalf("click battery tab: %v", err)
 	}
@@ -581,8 +576,7 @@ func TestRejectedControlChangeCanRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newRecorder("charging")
-	tt := r.tester()
-	defer tt.Close()
+	tt := r.tester(t)
 
 	for range 2 {
 		r.click(t, tt, "电池端", "mode Battery")
