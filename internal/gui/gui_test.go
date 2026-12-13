@@ -238,7 +238,10 @@ func TestElevatedWindowOffersNoRestart(t *testing.T) {
 const startupEnabled = "已启用开机自启：登录后以管理员权限运行受保护副本，在托盘显示。"
 
 func TestNoticeWarnsUnlessItOnlyConfirms(t *testing.T) {
-	if !previewRecorder("startup").model.confirmsOnly() {
+	onlyConfirms := func(m *Model) bool {
+		return confirmsOnlyFor(m.StartupNotice.Peek().Confirmed, m.ElevationNotice.Peek(), m.View.Peek())
+	}
+	if !onlyConfirms(previewRecorder("startup").model) {
 		t.Error("a confirmed startup change alone shows no warning")
 	}
 	failed := newRecorder("charging")
@@ -248,7 +251,7 @@ func TestNoticeWarnsUnlessItOnlyConfirms(t *testing.T) {
 	withProblem := newRecorder("unavailable")
 	withProblem.model.StartupNotice.Set(StartupNotice{Text: startupEnabled, Confirmed: true})
 	for name, r := range map[string]*recorder{"failed change": failed, "elevation reason": withReason, "diagnostics": withProblem} {
-		if r.model.confirmsOnly() {
+		if onlyConfirms(r.model) {
 			t.Errorf("%s: the card keeps its warning", name)
 		}
 	}
@@ -430,6 +433,20 @@ func TestTrayIcons(t *testing.T) {
 	}
 }
 
+// TestTrayIconRedrawsEachReading 验证不同读数绘制出不同托盘图标，且穿插绘制其他读数后
+// 再次绘制同一读数仍得到完全一致的结果。
+func TestTrayIconRedrawsEachReading(t *testing.T) {
+	first := TrayIcon("11", power.AccentCharging)
+	wide := TrayIcon("99+", power.AccentDischarging)
+	idle := TrayIcon("--", power.AccentIdle)
+	if bytes.Equal(first, wide) || bytes.Equal(first, idle) || bytes.Equal(wide, idle) {
+		t.Fatal("distinct readings produced identical tray icons")
+	}
+	if again := TrayIcon("11", power.AccentCharging); !bytes.Equal(again, first) {
+		t.Error("tray icon output changed after drawing other readings")
+	}
+}
+
 // previewRecorder 返回用于生成预览图的 recorder：对应预设场景，或加载充电场景并
 // 打开设置浮层（"settings"）、展示自启确认提示（"startup"）。
 func previewRecorder(scenario string) *recorder {
@@ -589,4 +606,24 @@ func TestRenderDoesNotCacheStaleState(t *testing.T) {
 	if bytes.Equal(first, second) {
 		t.Fatal("reusing Model across Render calls produced identical image after updating View")
 	}
+}
+
+// TestBuildWithNilViewDoesNotPanic 验证 Model.View 为 nil 或运行期被置为 nil 时，
+// Height、Build 与 Render 均可安全执行而不发生空指针崩溃。
+func TestBuildWithNilViewDoesNotPanic(t *testing.T) {
+	m := NewModel(ModelInit{})
+	if h := Height(m); h <= 0 {
+		t.Fatalf("Height(nil view) = %d, want > 0", h)
+	}
+	if pngBytes := Render(m, 1, false); len(pngBytes) == 0 {
+		t.Fatal("Render(nil view) returned empty PNG")
+	}
+	tt := ui.NewTester(func() { Build(m) }, Width, float32(Height(m)))
+	defer tt.Close()
+	charging, _ := fixture("charging")
+	m.View.Set(charging)
+	tt.Frame()
+	m.View.Set(nil)
+	tt.Frame()
+	assertReactiveClean(t, tt)
 }

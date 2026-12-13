@@ -18,30 +18,21 @@ const TrayIconSize = 64
 // 内部使用 ui.Render 直接在主线程离屏渲染并编码为 PNG。
 func TrayIcon(glyph string, accent power.Accent) []byte {
 	ensureFonts()
-	return encode(ui.Render(trayImage{glyph: glyph, tile: trayTile(accent)}.view, TrayIconSize, TrayIconSize, 1))
-}
-
-// trayImage 表示单张托盘图标要绘制的内容。
-type trayImage struct {
-	glyph string
-	tile  s.Color
-}
-
-func (m trayImage) view() {
-	trayCanvas(func(pt *ui.Painter, r ui.Rect) {
-		drawTrayIcon(pt, r, m.glyph, m.tile)
+	tile := trayTile(accent)
+	return renderIcon(TrayIconSize, func(pt *ui.Painter, r ui.Rect) {
+		drawTrayIcon(pt, r, glyph, tile)
 	})
-}
-
-func trayCanvas(draw func(*ui.Painter, ui.Rect)) {
-	ui.Current().SetTheme(transparentTheme)
-	ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(draw)
 }
 
 // AppIcon 按指定像素尺寸绘制应用标志，用于窗口标题栏、安装程序及首帧读数前的托盘图标。
 func AppIcon(size int) []byte {
+	return renderIcon(size, drawAppMark)
+}
+
+func renderIcon(size int, draw func(*ui.Painter, ui.Rect)) []byte {
 	return encode(ui.Render(func() {
-		trayCanvas(drawAppMark)
+		ui.Current().SetTheme(transparentTheme)
+		ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(draw)
 	}, size, size, 1))
 }
 
@@ -54,19 +45,9 @@ func drawTrayIcon(pt *ui.Painter, r ui.Rect, glyph string, tile s.Color) {
 	inset := r.W * 3 / 64
 	box := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
 	pt.Fill(box, tile, r.W*15/64)
-	compact := len([]rune(glyph)) > 2
-	var styleAttr s.Attr
-	if r.W == TrayIconSize {
-		styleAttr = trayGlyphStyle
-		if compact {
-			styleAttr = trayGlyphCompactStyle
-		}
-	} else {
-		size := r.W * 34 / 64
-		if compact {
-			size = r.W * 26 / 64
-		}
-		styleAttr = s.Of(s.Font(figureFont), s.FontSize(size))
+	styleAttr := trayGlyphStyle
+	if len([]rune(glyph)) > 2 {
+		styleAttr = trayGlyphCompactStyle
 	}
 	l := pt.ShapeText(glyph, styleAttr, 0)
 	pt.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2+r.H/64, white)
