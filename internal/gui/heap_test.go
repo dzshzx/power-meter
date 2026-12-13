@@ -13,8 +13,7 @@ import (
 func TestWindowHeap(t *testing.T) {
 	before := liveHeap()
 	r := previewRecorder("settings")
-	tt := r.tester()
-	defer tt.Close()
+	tt := r.tester(t)
 	tt.SetScale(1.75)
 	grown := float64(liveHeap()-before) / (1 << 20)
 	t.Logf("the window keeps %.1f MB", grown)
