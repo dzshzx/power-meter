@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/dzshzx/power-meter/internal/updater"
@@ -61,11 +62,14 @@ func TestProbeAssetURLsSelectionAndFallback(t *testing.T) {
 		"https://fast.example/dup-host",
 		"http://insecure.example/a",
 	}
-	got := probeAssetURLs(context.Background(), client, candidates, official, wantSize, wantHash, 5)
+	var got []string
+	synctest.Test(t, func(t *testing.T) {
+		got = probeAssetURLs(t.Context(), client, candidates, official, wantSize, wantHash, 5)
+	})
 	if len(got) != 3 {
 		t.Fatalf("got %v, want 3 entries (2 distinct hosts + official)", got)
 	}
-	if !strings.HasPrefix(got[0], "https://fast.example/") {
+	if got[0] != "https://fast.example/a" {
 		t.Errorf("got[0] = %q, want fast.example first (all=%v)", got[0], got)
 	}
 	if got[1] != "https://slow.example/a" || got[2] != official {

@@ -108,11 +108,14 @@ func TestAllowTaskbarCreated(t *testing.T) {
 	})
 
 	rid, ridErr := currentIntegrityRID()
-	if ridErr != nil || rid <= securityMandatoryMediumRID || !uacEnabled() {
+	if ridErr != nil {
+		t.Fatal(ridErr)
+	}
+	if rid <= securityMandatoryMediumRID || !uacEnabled() {
 		if err := AllowTaskbarCreated(); err != nil {
 			t.Fatalf("AllowTaskbarCreated: %v", err)
 		}
-		t.Logf("skip cross-integrity UIPI check (integrityRID=0x%x err=%v uac=%v)", rid, ridErr, uacEnabled())
+		t.Skipf("cross-integrity UIPI check requires elevation and UAC (integrityRID=0x%x)", rid)
 		return
 	}
 
