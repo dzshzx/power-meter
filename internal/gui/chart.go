@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"github.com/dzshzx/power-meter/internal/meter"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,9 +23,10 @@ type chart struct {
 	view *meter.TrendView
 }
 
-func (ch chart) span(text string, color ui.Color) ui.Span {
-	return ui.Span{Text: text, Font: textFont, Size: axisSize, Color: color, Features: tabular}
-}
+var (
+	axisLabelStyle  = s.Of(s.Font(textFont), s.FontSize(axisSize), s.FontFeatures(tabular))
+	emptyChartStyle = s.Of(s.Font(textFont), s.FontSize(captionSize))
+)
 
 func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
 	plot := ui.Rect{X: r.X, Y: r.Y + chartTop, W: r.W - chartRight, H: r.H - chartTop - chartBottom}
@@ -68,9 +70,8 @@ func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
 		pt.Fill(ui.Rect{X: cx - 3.5, Y: cy - 3.5, W: 7, H: 7}, ch.p.accent, 3.5)
 	}
 	if ch.view.Recorded != "" {
-		s := ch.span(ch.view.Recorded, ch.p.ink3)
-		w, _ := pt.MeasureText(0, s)
-		pt.RichText(plot.X+plot.W-w, plot.Y-2, 0, s)
+		l := pt.ShapeText(ch.view.Recorded, axisLabelStyle, 0)
+		pt.Text(l, plot.X+plot.W-l.Width, plot.Y-2, ch.p.ink3)
 	}
 }
 
@@ -78,16 +79,15 @@ func (ch chart) draw(pt *ui.Painter, r ui.Rect) {
 func (ch chart) axis(pt *ui.Painter, plot ui.Rect) {
 	labels := ch.view.AxisLabels
 	for i, text := range labels {
-		s := ch.span(text, ch.p.ink3)
-		w, _ := pt.MeasureText(0, s)
-		lx := plot.X + plot.W*float32(i)/float32(len(labels)-1) - w/2
+		l := pt.ShapeText(text, axisLabelStyle, 0)
+		lx := plot.X + plot.W*float32(i)/float32(len(labels)-1) - l.Width/2
 		switch i {
 		case 0:
 			lx = plot.X
 		case len(labels) - 1:
-			lx = plot.X + plot.W - w
+			lx = plot.X + plot.W - l.Width
 		}
-		pt.RichText(lx, plot.Y+plot.H+4, 0, s)
+		pt.Text(l, lx, plot.Y+plot.H+4, ch.p.ink3)
 	}
 }
 
@@ -95,9 +95,8 @@ func (ch chart) empty(pt *ui.Painter, plot ui.Rect) {
 	if ch.view.Empty == "" {
 		return
 	}
-	s := ui.Span{Text: ch.view.Empty, Font: textFont, Size: captionSize, Color: ch.p.ink3}
-	w, h := pt.MeasureText(0, s)
-	pt.RichText(plot.X+(plot.W-w)/2, plot.Y+(plot.H-h)/2, 0, s)
+	l := pt.ShapeText(ch.view.Empty, emptyChartStyle, 0)
+	pt.Text(l, plot.X+(plot.W-l.Width)/2, plot.Y+(plot.H-l.Height)/2, ch.p.ink3)
 }
 
 // scale 绘制淡色水平刻度线，并在右侧标出对应数值。
@@ -111,9 +110,8 @@ func (ch chart) scale(pt *ui.Painter, r, plot ui.Rect, ticks []float64, y func(f
 		if ty > plot.Y+1 && ty < plot.Y+plot.H-1 {
 			pt.Fill(ui.Rect{X: plot.X, Y: ty, W: plot.W, H: px}, ch.p.faint, 0)
 		}
-		s := ch.span(tickLabel(t, fractional), ch.p.ink3)
-		w, h := pt.MeasureText(0, s)
-		pt.RichText(r.X+r.W-w, ty-h/2, 0, s)
+		l := pt.ShapeText(tickLabel(t, fractional), axisLabelStyle, 0)
+		pt.Text(l, r.X+r.W-l.Width, ty-l.Height/2, ch.p.ink3)
 	}
 }
 
@@ -170,7 +168,7 @@ func (ch chart) run(pt *ui.Painter, plot ui.Rect, buckets []meter.TrendBucket, r
 		}
 	}
 	area.LineTo(x(buckets[run[len(run)-1]].Seconds), base).Close()
-	from, to := withAlpha(ch.p.accent, 0.16), withAlpha(ch.p.accent, 0)
+	from, to := ch.p.accent.Alpha(0.16), ch.p.accent.Alpha(0)
 	if negative {
 		from, to = to, from
 	}

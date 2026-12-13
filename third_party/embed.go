@@ -49,7 +49,6 @@ var components = []component{
 	{name: "github.com/go-ole/go-ole", module: true, spdx: "MIT", file: "LICENSE.go-ole.txt"},
 	{name: "github.com/go-text/typesetting", module: true, spdx: "Unlicense OR BSD-3-Clause",
 		file: "LICENSE.go-text-typesetting.txt"},
-	{name: "golang.org/x/image", module: true, spdx: "BSD-3-Clause", file: "LICENSE.Go.txt"},
 	{name: "golang.org/x/net", module: true, spdx: "BSD-3-Clause", file: "LICENSE.Go.txt"},
 	{name: "golang.org/x/sys", module: true, spdx: "BSD-3-Clause", file: "LICENSE.Go.txt"},
 	{name: "golang.org/x/text", module: true, spdx: "BSD-3-Clause", file: "LICENSE.Go.txt"},

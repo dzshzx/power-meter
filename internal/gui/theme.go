@@ -10,39 +10,40 @@ import (
 	"github.com/dzshzx/power-meter/internal/fonts"
 	"github.com/dzshzx/power-meter/internal/meter"
 	"github.com/dzshzx/power-meter/internal/power"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // palette 保存单套外观主题的配色方案；窗口会跟随系统浅色或深色模式切换。
 type palette struct {
 	dark       bool
-	page       ui.Color // 底层主面板背景色（Miuix surface）
-	group      ui.Color // 圆角分组卡片背景色（Miuix surfaceContainer）
-	popup      ui.Color // 面板上方的弹出浮层与弹窗背景色（Miuix surfaceContainer）
-	insetBlock ui.Color // 弹窗内嵌文本块底色
-	border     ui.Color // 面板外框描边色
-	ink        ui.Color // 主文本色（Miuix onSurface）
-	inkSoft    ui.Color // 估算主读数文本色（Miuix onSurfaceSecondary）
-	ink2       ui.Color // 说明文字、单位与辅助数值色（Miuix onSurfaceVariantSummary）
-	ink3       ui.Color // 占位符与坐标轴标签色（Miuix onSurfaceContainerVariant）
-	faint      ui.Color // 趋势图水平刻度线颜色
-	divider    ui.Color // 分隔细线（Miuix dividerLine）
-	hover      ui.Color
-	press      ui.Color
-	accent     ui.Color // 主题蓝填充（Miuix primary）
-	accentText ui.Color // 主题蓝文字（Miuix onTertiaryContainer）
-	accentSoft ui.Color // 主题蓝淡底容器（Miuix tertiaryContainer）
-	warn       ui.Color // 提示卡片警告图标色
-	danger     ui.Color // 异常警示与更新红点色（Miuix error）
-	track      ui.Color // 分段控件轨道底色
-	indicator  ui.Color // 分段控件当前选中项底色
-	switchOff  ui.Color // 开关关闭轨道色（Miuix secondary）
-	button     ui.Color // 次级按钮填充色（Miuix secondaryVariant）
-	shadow     ui.Color
+	page       s.Color // 底层主面板背景色（Miuix surface）
+	group      s.Color // 圆角分组卡片背景色（Miuix surfaceContainer）
+	popup      s.Color // 面板上方的弹出浮层与弹窗背景色（Miuix surfaceContainer）
+	insetBlock s.Color // 弹窗内嵌文本块底色
+	border     s.Color // 面板外框描边色
+	ink        s.Color // 主文本色（Miuix onSurface）
+	inkSoft    s.Color // 估算主读数文本色（Miuix onSurfaceSecondary）
+	ink2       s.Color // 说明文字、单位与辅助数值色（Miuix onSurfaceVariantSummary）
+	ink3       s.Color // 占位符与坐标轴标签色（Miuix onSurfaceContainerVariant）
+	faint      s.Color // 趋势图水平刻度线颜色
+	divider    s.Color // 分隔细线（Miuix dividerLine）
+	hover      s.Color
+	press      s.Color
+	accent     s.Color // 主题蓝填充（Miuix primary）
+	accentText s.Color // 主题蓝文字（Miuix onTertiaryContainer）
+	accentSoft s.Color // 主题蓝淡底容器（Miuix tertiaryContainer）
+	warn       s.Color // 提示卡片警告图标色
+	danger     s.Color // 异常警示与更新红点色（Miuix error）
+	track      s.Color // 分段控件轨道底色
+	indicator  s.Color // 分段控件当前选中项底色
+	switchOff  s.Color // 开关关闭轨道色（Miuix secondary）
+	button     s.Color // 次级按钮填充色（Miuix secondaryVariant）
+	shadow     s.Color
 }
 
-func argb(v uint32) ui.Color {
-	return ui.Color{A: uint8(v >> 24), R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v)}
+func argb(v uint32) s.Color {
+	return s.RGBA(uint8(v>>16), uint8(v>>8), uint8(v), float32(uint8(v>>24))/255)
 }
 
 var lightPalette = palette{
@@ -105,6 +106,65 @@ func paletteFor(dark bool) *palette {
 	return &lightPalette
 }
 
+func adaptivePalette(light, dark palette) palette {
+	ld := s.LightDark
+	return palette{
+		page:       ld(light.page, dark.page),
+		group:      ld(light.group, dark.group),
+		popup:      ld(light.popup, dark.popup),
+		insetBlock: ld(light.insetBlock, dark.insetBlock),
+		border:     ld(light.border, dark.border),
+		ink:        ld(light.ink, dark.ink),
+		inkSoft:    ld(light.inkSoft, dark.inkSoft),
+		ink2:       ld(light.ink2, dark.ink2),
+		ink3:       ld(light.ink3, dark.ink3),
+		faint:      ld(light.faint, dark.faint),
+		divider:    ld(light.divider, dark.divider),
+		hover:      ld(light.hover, dark.hover),
+		press:      ld(light.press, dark.press),
+		accent:     ld(light.accent, dark.accent),
+		accentText: ld(light.accentText, dark.accentText),
+		accentSoft: ld(light.accentSoft, dark.accentSoft),
+		warn:       ld(light.warn, dark.warn),
+		danger:     ld(light.danger, dark.danger),
+		track:      ld(light.track, dark.track),
+		indicator:  ld(light.indicator, dark.indicator),
+		switchOff:  ld(light.switchOff, dark.switchOff),
+		button:     ld(light.button, dark.button),
+		shadow:     ld(light.shadow, dark.shadow),
+	}
+}
+
+// colors 为自适应浅深色外观的语义调色板，供保留式样式属性与绘制回调使用。
+var colors = adaptivePalette(lightPalette, darkPalette)
+
+func uiTheme(base *ui.Theme, p palette) *ui.Theme {
+	t := *base
+	t.Dark = p.dark
+	t.Background = s.Transparent
+	t.Surface = p.group
+	t.SurfaceHover = p.hover
+	t.SurfacePressed = p.press
+	t.Border = p.border
+	t.Text = p.ink
+	t.TextMuted = p.ink2
+	t.Accent = p.accent
+	t.AccentText = white
+	t.Danger = p.danger
+	t.Warning = p.warn
+	t.Inverse = p.popup
+	t.InverseText = p.ink
+	t.Focus = p.accent.Alpha(0.55)
+	t.Font = textFont
+	t.FontSize = bodySize
+	return &t
+}
+
+var (
+	lightUITheme = uiTheme(ui.LightTheme(), lightPalette)
+	darkUITheme  = uiTheme(ui.DarkTheme(), darkPalette)
+)
+
 // 托盘磁贴采用深色实底，确保在深浅两种任务栏下 16 px 白色数字均清晰可读，一眼可辨供电状态。
 var (
 	trayCharging    = argb(0xFF059669)
@@ -155,7 +215,7 @@ const (
 
 // tone 根据读数语义与高亮状态返回文字颜色：常规主色、估算主读数的浅一档主色、
 // 辅助信息的次级灰、无数据时的浅灰，以及传感器错误时的红色。
-func (p *palette) tone(t meter.Tone, a power.Accent) ui.Color {
+func (p *palette) tone(t meter.Tone, a power.Accent) s.Color {
 	switch t {
 	case meter.ToneMuted:
 		return p.ink2
@@ -172,7 +232,7 @@ func (p *palette) tone(t meter.Tone, a power.Accent) ui.Color {
 }
 
 // trayTile 返回供电状态对应的托盘磁贴底色。
-func trayTile(a power.Accent) ui.Color {
+func trayTile(a power.Accent) s.Color {
 	switch a {
 	case power.AccentCharging:
 		return trayCharging
@@ -181,9 +241,4 @@ func trayTile(a power.Accent) ui.Color {
 	default:
 		return trayNeutral
 	}
-}
-
-func withAlpha(c ui.Color, a float32) ui.Color {
-	c.A = uint8(float32(c.A)*a + 0.5)
-	return c
 }

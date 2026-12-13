@@ -6,6 +6,7 @@ import (
 	"github.com/dzshzx/power-meter/internal/i18n"
 	"github.com/dzshzx/power-meter/internal/meter"
 	"github.com/dzshzx/power-meter/internal/power"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,6 +33,7 @@ type Actions struct {
 }
 
 // Model 表示窗口渲染所需的完整数据，包括功率计视图与周边应用状态。
+// 动态变更应通过 Set* 或 Sync 方法写入，以通知保留式视图树局部更新。
 type Model struct {
 	View     *meter.View
 	Mode     meter.Mode
@@ -51,12 +53,152 @@ type Model struct {
 	SettingsOpen bool
 	// Update 保存应用内自更新的展示状态。
 	Update Update
+
+	state *modelState
 }
 
-// notice 汇总提示卡片的展示文本，每条消息占一行；返回空字符串时隐藏卡片。
-func (m *Model) notice() string {
+type startupNoticeState struct {
+	text      string
+	confirmed bool
+}
+
+type modelState struct {
+	m               *Model
+	view            *ui.Signal[*meter.View]
+	mode            *ui.Signal[meter.Mode]
+	pinned          *ui.Signal[bool]
+	elevated        *ui.Signal[bool]
+	language        *ui.Signal[string]
+	autostart       *ui.Signal[Autostart]
+	elevationNotice *ui.Signal[string]
+	startupNotice   *ui.Signal[startupNoticeState]
+	settingsOpen    *ui.Signal[bool]
+	update          *ui.Signal[Update]
+}
+
+func (m *Model) signals() *modelState {
+	if m.state != nil {
+		return m.state
+	}
+	st := &modelState{
+		m:               m,
+		view:            ui.NewSignal(m.View),
+		mode:            ui.NewSignal(m.Mode),
+		pinned:          ui.NewSignal(m.Pinned),
+		elevated:        ui.NewSignal(m.Elevated),
+		language:        ui.NewSignal(m.Language),
+		autostart:       ui.NewSignal(m.Autostart),
+		elevationNotice: ui.NewSignal(m.ElevationNotice),
+		startupNotice:   ui.NewSignal(startupNoticeState{text: m.StartupNotice, confirmed: m.StartupConfirmed}),
+		settingsOpen:    ui.NewSignal(m.SettingsOpen),
+		update:          ui.NewSignal(m.Update),
+	}
+	m.state = st
+	return st
+}
+
+func (ms *modelState) tr(key string) func() string {
+	return func() string {
+		ms.language.Get()
+		return i18n.Get(key)
+	}
+}
+
+func (m *Model) SetView(v *meter.View) {
+	m.View = v
+	if m.state != nil {
+		m.state.view.Set(v)
+	}
+}
+
+func (m *Model) SetMode(mode meter.Mode) {
+	m.Mode = mode
+	if m.state != nil {
+		m.state.mode.Set(mode)
+	}
+}
+
+func (m *Model) SetPinned(on bool) {
+	m.Pinned = on
+	if m.state != nil {
+		m.state.pinned.Set(on)
+	}
+}
+
+func (m *Model) SetElevated(on bool) {
+	m.Elevated = on
+	if m.state != nil {
+		m.state.elevated.Set(on)
+	}
+}
+
+func (m *Model) SetLanguage(lang string) {
+	m.Language = lang
+	if m.state != nil {
+		m.state.language.Set(lang)
+	}
+}
+
+func (m *Model) SetAutostart(a Autostart) {
+	m.Autostart = a
+	if m.state != nil {
+		m.state.autostart.Set(a)
+	}
+}
+
+func (m *Model) SetElevationNotice(msg string) {
+	m.ElevationNotice = msg
+	if m.state != nil {
+		m.state.elevationNotice.Set(msg)
+	}
+}
+
+func (m *Model) SetStartupNotice(msg string, confirmed bool) {
+	m.StartupNotice = msg
+	m.StartupConfirmed = confirmed
+	if m.state != nil {
+		m.state.startupNotice.Set(startupNoticeState{text: msg, confirmed: confirmed})
+	}
+}
+
+func (m *Model) SetSettingsOpen(open bool) {
+	m.SettingsOpen = open
+	if m.state != nil {
+		m.state.settingsOpen.Set(open)
+	}
+}
+
+func (m *Model) SetUpdate(u Update) {
+	m.Update = u
+	if m.state != nil {
+		m.state.update.Set(u)
+	}
+}
+
+// Sync 将 Model 导出字段的最新快照同步到内部信号，供测试直接修改字段后刷新帧使用。
+func (m *Model) Sync() {
+	if m.state == nil {
+		return
+	}
+	m.state.view.Set(m.View)
+	m.state.mode.Set(m.Mode)
+	m.state.pinned.Set(m.Pinned)
+	m.state.elevated.Set(m.Elevated)
+	m.state.language.Set(m.Language)
+	m.state.autostart.Set(m.Autostart)
+	m.state.elevationNotice.Set(m.ElevationNotice)
+	m.state.startupNotice.Set(startupNoticeState{text: m.StartupNotice, confirmed: m.StartupConfirmed})
+	m.state.settingsOpen.Set(m.SettingsOpen)
+	m.state.update.Set(m.Update)
+}
+
+func noticeFor(elev, startup string, v *meter.View) string {
+	var diag []string
+	if v != nil {
+		diag = v.Diagnostics
+	}
 	var lines []string
-	for _, line := range append([]string{m.ElevationNotice, m.StartupNotice}, m.View.Diagnostics...) {
+	for _, line := range append([]string{elev, startup}, diag...) {
 		if line != "" {
 			lines = append(lines, i18n.Diagnostic(line))
 		}
@@ -64,14 +206,19 @@ func (m *Model) notice() string {
 	return strings.Join(lines, "\n")
 }
 
+// notice 汇总提示卡片的展示文本，每条消息占一行；返回空字符串时隐藏卡片。
+func (m *Model) notice() string {
+	return noticeFor(m.ElevationNotice, m.StartupNotice, m.View)
+}
+
 // confirmsOnly 判断提示卡片是否仅包含开机自启生效确认（此时不显示警告图标）。
 func (m *Model) confirmsOnly() bool {
-	return m.StartupConfirmed && m.ElevationNotice == "" && len(m.View.Diagnostics) == 0
+	return m.StartupConfirmed && m.ElevationNotice == "" && (m.View == nil || len(m.View.Diagnostics) == 0)
 }
 
 // offersElevation 判断当前是否未提权且提权有助于获取平台功率等指标。
 func (m *Model) offersElevation() bool {
-	return !m.Elevated && (m.View.ElevationHelps || m.ElevationNotice != "")
+	return !m.Elevated && ((m.View != nil && m.View.ElevationHelps) || m.ElevationNotice != "")
 }
 
 // 固定区块高度：窗口高度由各固定区块与行间并排测算结果（heroLayout）直接算出，
@@ -128,7 +275,10 @@ func batteryLine(v *meter.View) string {
 
 // heroHeight 计算视图 v 对应的主卡片高度。
 func heroHeight(v *meter.View) int {
-	l := layoutFor(v)
+	return heroHeightForLayout(layoutFor(v))
+}
+
+func heroHeightForLayout(l heroLayout) int {
 	const headline = 51 // headSize 按 1.15 倍行高折算的高度
 	h := 16 + 24 + 8 + headline + 4 + stateHeight + 14 + chartHeight + 10 + statsGap + statsHeight + 16
 	if l.stackBattery {
@@ -164,232 +314,383 @@ func Panel(m *Model) (x, y, w, h int) {
 	return shadowSide, shadowTop, panelWidth, panelHeight(m)
 }
 
-// Build 根据模型 m 构建窗口视图树供 mygo 渲染。窗口背景透明，由主面板自行绘制
-// 连续圆角、细边线与阴影。
-func Build(c *ui.Context, m *Model) {
+// Build 根据模型 m 构建保留式窗口视图树供 mygo 渲染。窗口背景透明，
+// 由主面板自行绘制连续圆角、细边线与阴影；模型信号变化时自动局部更新界面。
+func Build(m *Model) {
 	ensureFonts()
-	p := paletteFor(c.Theme().Dark)
-	t := *c.Theme()
-	t.Background, t.Text, t.TextMuted, t.Accent, t.Font = ui.Transparent, p.ink, p.ink2, p.accent, textFont
-	t.Inverse, t.InverseText = p.popup, p.ink
-	c.SetTheme(&t)
-	ui.Column(c).Fill().Background(ui.Transparent).Padding(shadowTop, shadowSide, shadowBottom, shadowSide).Children(func() {
-		ui.Column(c).Grow(1).Draw(panelShape(p)).Font(textFont).TextColor(p.ink).Children(func() {
-			titleBarView(c, p, m)
-			ui.Scroll(c.Key("page")).Grow(1).Children(func() {
-				ui.Column(c).Padding(0, inset, 0, inset).Gap(inset).Children(func() {
-					hero(c, p, m)
-					rows(c, p, m)
-					if text := m.notice(); text != "" {
-						notice(c, p, m, text)
-					}
+	ui.Current().SetThemes(lightUITheme, darkUITheme)
+	ms := m.signals()
+	ui.Watch(ms.settingsOpen.Get, func(open, _ bool) {
+		m.SettingsOpen = open
+	})
+	noticeText := ui.NewMemo(func() string {
+		ms.language.Get()
+		return noticeFor(ms.elevationNotice.Get(), ms.startupNotice.Get().text, ms.view.Get())
+	})
+	offersElev := ui.NewMemo(func() bool {
+		return !ms.elevated.Get() && (ms.view.Get().ElevationHelps || ms.elevationNotice.Get() != "")
+	})
+	confirmsOnly := ui.NewMemo(func() bool {
+		v := ms.view.Get()
+		return ms.startupNotice.Get().confirmed && ms.elevationNotice.Get() == "" && (v == nil || len(v.Diagnostics) == 0)
+	})
+	ui.Column().Style(
+		s.Size(s.Fill, s.Fill),
+		s.Background(s.Transparent),
+		s.Padding(shadowTop, shadowSide, shadowBottom, shadowSide),
+	).Children(func() {
+		ui.Column().Style(
+			s.Grow(1),
+			s.Font(textFont),
+			s.TextColor(colors.ink),
+		).Draw(panelShape()).Children(func() {
+			titleBarView(ms)
+			ui.ScrollView().Style(s.Grow(1)).Children(func() {
+				ui.Column().Style(s.Padding(0, inset, 0, inset), s.Gap(inset)).Children(func() {
+					hero(ms)
+					rows(ms)
+					ui.Show(func() bool { return noticeText.Get() != "" }, func() {
+						notice(ms, noticeText, offersElev, confirmsOnly)
+					})
 				})
 			})
-			footer(c, p, m)
+			footer(ms)
 		})
 	})
-	if m.Update.DialogOpen {
-		updateDialog(c, p, m)
-	}
+	ui.Show(func() bool { return ms.update.Get().DialogOpen }, func() {
+		updateDialog(ms)
+	})
 }
 
 // panelShape 绘制主面板：带连续圆角的阴影、底色与细边线。
-func panelShape(p *palette) func(*ui.Painter, ui.Rect) {
+func panelShape() func(*ui.Painter, ui.Rect) {
 	return func(pt *ui.Painter, r ui.Rect) {
-		pt.Shadow(r, panelRadius, 0, 8, 22, 0, p.shadow)
-		outlined(p.page, p.border, panelRadius)(pt, r)
+		pt.Shadow(r, panelRadius, 0, 8, 22, 0, colors.shadow)
+		outlined(colors.page, colors.border, panelRadius)(pt, r)
 	}
 }
 
-func titleBarView(c *ui.Context, p *palette, m *Model) {
-	ui.Row(c).Height(titleBar).Padding(0, 14, 0, 22).AlignItems(ui.Center).Gap(4).DragWindow().Children(func() {
-		ui.Text(c, i18n.AppName()).Font(figureFont).FontSize(titleSize).TextColor(p.ink).SingleLine().
-			Margin(2*titleDrop, 0, 0, 0)
-		ui.Spacer(c)
-		pin := iconButton(c, p, iconPin, i18n.Get("置顶"), m.Pinned, false).Checked(m.Pinned)
-		if pin.Clicked() && m.Actions.SetPinned != nil {
-			m.Actions.SetPinned(!m.Pinned)
-		}
-		if iconButton(c, p, iconMinus, i18n.Get("最小化"), false, false).Clicked() && m.Actions.Minimize != nil {
-			m.Actions.Minimize()
-		}
-		if iconButton(c, p, iconX, i18n.Get("关闭"), false, true).Clicked() && m.Actions.Close != nil {
-			m.Actions.Close()
-		}
+func titleBarView(ms *modelState) {
+	ui.Row().Style(
+		s.Height(titleBar),
+		s.Padding(0, 14, 0, 22),
+		s.Align(s.Center),
+		s.Gap(4),
+	).DragWindow().Children(func() {
+		ui.Text(func() string {
+			ms.language.Get()
+			return i18n.AppName()
+		}).Style(
+			s.Font(figureFont),
+			s.FontSize(titleSize),
+			s.TextColor(colors.ink),
+			s.SingleLine(true),
+			s.Margin(2*titleDrop, 0, 0, 0),
+		)
+		ui.Spacer()
+		iconButton(iconPin, ms.tr("置顶"), ms.pinned, false).OnClick(func() {
+			if fn := ms.m.Actions.SetPinned; fn != nil {
+				fn(!ms.pinned.Peek())
+			}
+		})
+		iconButton(iconMinus, ms.tr("最小化"), false, false).OnClick(func() {
+			if fn := ms.m.Actions.Minimize; fn != nil {
+				fn()
+			}
+		})
+		iconButton(iconX, ms.tr("关闭"), false, true).OnClick(func() {
+			if fn := ms.m.Actions.Close; fn != nil {
+				fn()
+			}
+		})
 	})
 }
 
 // tabs 绘制顶部口径切换标签（ColorOS 页面标签风格）：当前选中项用主文本色，
 // 未选中项采用更淡的字体颜色，两者共用同一字重。
-func tabs(c *ui.Context, p *palette, m *Model) {
-	selected := int(m.Mode)
-	parts := ui.SegmentedBase(c.Key("mode"), &selected, 2)
-	parts.Track.Gap(16).AlignItems(ui.Center).Label(i18n.Get("功率显示口径")).Children(func() {
-		for i, key := range []string{"整机功率", "电池端"} {
-			tab := parts.Segment(i).FocusRing(false)
-			color := p.ink3
-			switch {
-			case i == selected:
-				color = p.ink
-			case tab.Hovered():
-				color = p.ink2
-			}
-			tab.Children(func() {
-				ui.Text(c, i18n.Get(key)).Font(mediumFont).FontSize(tabSize).TextColor(color).SingleLine()
+func tabs(ms *modelState) {
+	selected := ui.NewSignal(int(ms.mode.Peek()))
+	ui.Watch(ms.mode.Get, func(mode, _ meter.Mode) {
+		selected.Set(int(mode))
+	})
+	ui.Watch(selected.Get, func(idx, _ int) {
+		if next := meter.Mode(idx); next != ms.mode.Peek() && ms.m.Actions.SetMode != nil {
+			ms.m.Actions.SetMode(next)
+		}
+	})
+	parts := ui.SegmentedBase(selected)
+	parts.Group.Style(s.Gap(16), s.Align(s.Center)).Label(ms.tr("功率显示口径")).Children(func() {
+		for _, key := range []string{"整机功率", "电池端"} {
+			parts.Segment().Style(
+				s.TextColor(colors.ink3),
+				s.Hover(s.TextColor(colors.ink2)),
+				s.Checked(s.TextColor(colors.ink)),
+			).FocusRing(false).Children(func() {
+				ui.Text(ms.tr(key)).Style(
+					s.Font(mediumFont),
+					s.FontSize(tabSize),
+					s.SingleLine(true),
+				)
 			})
 		}
 	})
-	if next := meter.Mode(selected); next != m.Mode && m.Actions.SetMode != nil {
-		m.Actions.SetMode(next)
-	}
 }
 
 // hero 构建顶部主卡片：口径标签与当前功率边界说明、主读数、供电状态与电池参数、
 // 30 分钟趋势图及其均值/峰值统计。
-func hero(c *ui.Context, p *palette, m *Model) {
-	v := m.View
-	l := layoutFor(v)
-	group(c, p).Height(float32(heroHeight(v))).Padding(16, groupPadding, 16, groupPadding).Children(func() {
-		ui.Row(c).Height(24).AlignItems(ui.Center).Gap(12).Children(func() {
-			tabs(c, p, m)
-			ui.Spacer(c)
-			label(c, v.Title.Text, captionSize, p.ink2).Shrink(1).Ellipsis("…").Tooltip(v.Title.Tooltip)
+func hero(ms *modelState) {
+	hm := ui.NewMemo(func() heroLayout {
+		return layoutFor(ms.view.Get())
+	})
+	group().Style(
+		s.Height(func() float32 { return float32(heroHeightForLayout(hm.Get())) }),
+		s.Padding(16, groupPadding, 16, groupPadding),
+	).Children(func() {
+		ui.Row().Style(s.Height(24), s.Align(s.Center), s.Gap(12)).Children(func() {
+			tabs(ms)
+			ui.Spacer()
+			label(func() string { return ms.view.Get().Title.Text }, captionSize, colors.ink2).Style(
+				s.Shrink(1),
+				s.Ellipsis("…"),
+			).Tooltip(func() string { return ms.view.Get().Title.Tooltip })
 		})
-		ui.Column(c).Margin(8, 0, 0, 0).Children(func() {
-			figureText(c, p, v.Headline.Text, headSize, 18, figureFont, p.tone(v.Headline.Tone, v.Accent)).
-				Tooltip(v.Headline.Tooltip)
+		ui.Column().Style(s.Margin(8, 0, 0, 0)).Children(func() {
+			figureText(
+				func() string { return ms.view.Get().Headline.Text },
+				headSize, 18, figureFont,
+				func() s.Color {
+					v := ms.view.Get()
+					return colors.tone(v.Headline.Tone, v.Accent)
+				},
+			).Tooltip(func() string { return ms.view.Get().Headline.Tooltip })
 		})
 		battery := func() ui.Element {
-			return label(c, batteryLine(v), captionSize, p.ink2).FontFeatures(tabular).
-				Tooltip(v.VoltageCaption + " · " + v.CurrentCaption + " · " + i18n.Get("电池电量"))
+			return label(func() string { return batteryLine(ms.view.Get()) }, captionSize, colors.ink2).Style(
+				s.FontFeatures(tabular),
+			).Tooltip(func() string {
+				v := ms.view.Get()
+				ms.language.Get()
+				return v.VoltageCaption + " · " + v.CurrentCaption + " · " + i18n.Get("电池电量")
+			})
 		}
-		ui.Row(c).Height(stateHeight).Margin(4, 0, 0, 0).AlignItems(ui.Center).Gap(stateGap / 2).Children(func() {
-			supply(c, p, v)
-			ui.Spacer(c)
-			if !l.stackBattery {
+		ui.Row().Style(
+			s.Height(stateHeight),
+			s.Margin(4, 0, 0, 0),
+			s.Align(s.Center),
+			s.Gap(stateGap/2),
+		).Children(func() {
+			supply(ms)
+			ui.Spacer()
+			ui.Show(func() bool { return !hm.Get().stackBattery }, func() {
 				battery()
-			}
+			})
 		})
-		if l.stackBattery {
-			battery().Height(18).Margin(0, 0, 0, 20)
-		}
-		view := v.Trend
-		ui.Column(c).Height(chartHeight).Margin(14, 0, 0, 0).Tooltip(view.Tooltip).
-			Draw(chart{p: p, view: &view}.draw)
-		ui.Spacer(c)
-		ui.Row(c).Margin(statsGap, 0, 0, 0).Gap(16).Children(func() {
-			statistic(c, p, v.AverageCaption, v.AverageValue, v.AverageTone, v.AverageTooltip, l.stackStats)
-			statistic(c, p, v.PeakCaption, v.PeakValue, v.PeakTone, v.PeakTooltip, l.stackStats)
+		ui.Show(func() bool { return hm.Get().stackBattery }, func() {
+			battery().Style(s.Height(18), s.Margin(0, 0, 0, 20))
+		})
+		var chartBox ui.Element
+		ui.Column().Ref(&chartBox).Style(
+			s.Height(chartHeight),
+			s.Margin(14, 0, 0, 0),
+		).Tooltip(func() string { return ms.view.Get().Trend.Tooltip }).Draw(func(pt *ui.Painter, r ui.Rect) {
+			view := ms.view.Peek().Trend
+			chart{p: paletteFor(pt.Theme().Dark), view: &view}.draw(pt, r)
+		})
+		ui.Effect(func() {
+			ms.view.Get()
+			chartBox.Repaint()
+		})
+		ui.Spacer()
+		ui.Row().Style(s.Margin(statsGap, 0, 0, 0), s.Gap(16)).Children(func() {
+			statistic(
+				hm,
+				func() string { return ms.view.Get().AverageCaption },
+				func() string { return ms.view.Get().AverageValue },
+				func() meter.Tone { return ms.view.Get().AverageTone },
+				func() string { return ms.view.Get().AverageTooltip },
+			)
+			statistic(
+				hm,
+				func() string { return ms.view.Get().PeakCaption },
+				func() string { return ms.view.Get().PeakValue },
+				func() meter.Tone { return ms.view.Get().PeakTone },
+				func() string { return ms.view.Get().PeakTooltip },
+			)
 		})
 	})
 }
 
 // supply 绘制供电状态图标与文字：平时采用次级灰，仅传感器异常时显示红色。
-func supply(c *ui.Context, p *palette, v *meter.View) {
-	color := p.ink2
-	if v.Accent == power.AccentError {
-		color = p.danger
-	}
-	ui.Row(c).AlignItems(ui.Center).Gap(6).Shrink(1).Tooltip(v.Supply.Tooltip).Children(func() {
-		if body := supplyIconBody(v.SupplyIcon); body != "" {
-			ui.Icon(c, icon(body, 1.75)).Size(14, 14).TextColor(color)
+func supply(ms *modelState) {
+	color := func() s.Color {
+		if ms.view.Get().Accent == power.AccentError {
+			return colors.danger
 		}
-		label(c, v.Supply.Text, captionSize, color).Shrink(1).Ellipsis("…")
+		return colors.ink2
+	}
+	ui.Row().Style(s.Align(s.Center), s.Gap(6), s.Shrink(1)).Tooltip(func() string {
+		return ms.view.Get().Supply.Tooltip
+	}).Children(func() {
+		ui.Show(func() bool { return supplyIconBody(ms.view.Get().SupplyIcon) != "" }, func() {
+			ui.Icon(func() *ui.SVG {
+				return icon(supplyIconBody(ms.view.Get().SupplyIcon), 1.75)
+			}).Style(s.Size(14, 14), s.TextColor(color))
+		})
+		label(func() string { return ms.view.Get().Supply.Text }, captionSize, color).Style(
+			s.Shrink(1),
+			s.Ellipsis("…"),
+		)
 	})
 }
 
 // statistic 绘制占半宽的统计项（标题与数值）：放得下时同行基线对齐，否则上下堆叠。
-func statistic(c *ui.Context, p *palette, caption, value string, tone meter.Tone, tooltip string, stacked bool) {
-	var box ui.Element
-	if stacked {
-		box = ui.Column(c).AlignItems(ui.Start).Gap(2)
-	} else {
-		box = ui.Row(c).AlignItems(ui.Baseline).Gap(8)
-	}
-	box.Grow(1).Basis(0).Tooltip(tooltip).Children(func() {
-		label(c, caption, captionSize, p.ink2).Ellipsis("…")
-		figureText(c, p, value, 15, captionSize, mediumFont, p.tone(tone, 0))
+func statistic(hm *ui.Memo[heroLayout], caption, value func() string, tone func() meter.Tone, tooltip func() string) {
+	ui.Column().Style(
+		s.Grow(1),
+		s.Basis(0),
+		s.Dynamic(func() s.Attr {
+			if hm.Get().stackStats {
+				return s.Of(s.Direction(s.Vertical), s.Align(s.Start), s.Gap(2))
+			}
+			return s.Of(s.Direction(s.Horizontal), s.Align(s.Baseline), s.Gap(8))
+		}),
+	).Tooltip(tooltip).Children(func() {
+		label(caption, captionSize, colors.ink2).Style(s.Ellipsis("…"))
+		figureText(value, 15, captionSize, mediumFont, func() s.Color {
+			return colors.tone(tone(), 0)
+		})
 	})
 }
 
 // rows 列出其余三项辅助功率读数，自动隐藏顶部主读数当前展示的那一项。
-func rows(c *ui.Context, p *palette, m *Model) {
-	v := m.View
-	names := [4]string{i18n.Get("电池端净功率"), i18n.Get("CPU 包功率"), i18n.Get("平台功率"), v.WholeCaption}
-	tips := [4]string{"", "", "", v.WholeCaptionTooltip}
-	hidden := meter.WholeSystemRow
-	if m.Mode == meter.Battery {
-		hidden = meter.BatteryRow
-	}
-	group(c, p).Padding(0, groupPadding, 0, groupPadding).Children(func() {
-		first := true
-		for i, row := range v.Rows {
-			if i == hidden {
-				continue
-			}
-			if !first {
-				hairline(c, p)
-			}
-			first = false
-			ui.Row(c).Height(rowHeight - 1).AlignItems(ui.Center).Gap(12).Children(func() {
-				label(c, names[i], bodySize, p.ink).Shrink(1).Ellipsis("…").Tooltip(tips[i])
-				ui.Spacer(c)
-				figureText(c, p, row.Text, bodySize, captionSize, mediumFont, p.tone(row.Tone, v.Accent)).Tooltip(row.Tooltip)
-			})
+func rows(ms *modelState) {
+	staticKeys := [3]string{"电池端净功率", "CPU 包功率", "平台功率"}
+	dataRow := func(idx int, whole bool) {
+		var name, tip func() string
+		if whole {
+			name = func() string { return ms.view.Get().WholeCaption }
+			tip = func() string { return ms.view.Get().WholeCaptionTooltip }
+		} else {
+			name = ms.tr(staticKeys[idx])
+			tip = func() string { return "" }
 		}
+		ui.Row().Style(s.Height(rowHeight-1), s.Align(s.Center), s.Gap(12)).Children(func() {
+			label(name, bodySize, colors.ink).Style(s.Shrink(1), s.Ellipsis("…")).Tooltip(tip)
+			ui.Spacer()
+			figureText(
+				func() string { return ms.view.Get().Rows[idx].Text },
+				bodySize, captionSize, mediumFont,
+				func() s.Color {
+					v := ms.view.Get()
+					return colors.tone(v.Rows[idx].Tone, v.Accent)
+				},
+			).Tooltip(func() string { return ms.view.Get().Rows[idx].Tooltip })
+		})
+	}
+	group().Style(s.Padding(0, groupPadding, 0, groupPadding)).Children(func() {
+		ui.Show(func() bool { return ms.mode.Get() == meter.WholeSystem }, func() {
+			dataRow(meter.BatteryRow, false)
+			hairline()
+		})
+		dataRow(meter.CPUPackageRow, false)
+		hairline()
+		dataRow(meter.PlatformRow, false)
+		ui.Show(func() bool { return ms.mode.Get() == meter.Battery }, func() {
+			hairline()
+			dataRow(meter.WholeSystemRow, true)
+		})
 	})
 }
 
 // notice 绘制 COUI 风格提示卡片：说明缺失读数或自启受限的原因，并在有帮助时提供提权重启按钮。
-func notice(c *ui.Context, p *palette, m *Model, text string) {
-	h := float32(noticeHeight)
-	if m.offersElevation() {
-		h += noticeActionHeight
-	}
-	glyph, tone := iconTriangleAlert, p.warn
-	if m.confirmsOnly() {
-		glyph, tone = iconCircleCheck, p.ink2
-	}
-	group(c, p).Height(h).Padding(10, groupPadding, 10, 16).Justify(ui.Center).Gap(4).Children(func() {
-		ui.Row(c).Gap(8).AlignItems(ui.Start).Children(func() {
-			ui.Icon(c, icon(glyph, 1.75)).Size(14, 14).TextColor(tone).Margin(2, 0, 0, 0)
-			ui.Text(c, text).Font(textFont).FontSize(captionSize).LineHeight(1.5).TextColor(p.ink2).MaxLines(2).
-				Ellipsis("…").Grow(1).Shrink(1).Tooltip(text)
+func notice(ms *modelState, noticeText *ui.Memo[string], offersElev, confirmsOnly *ui.Memo[bool]) {
+	group().Style(
+		s.Height(func() float32 {
+			if offersElev.Get() {
+				return noticeHeight + noticeActionHeight
+			}
+			return noticeHeight
+		}),
+		s.Padding(10, groupPadding, 10, 16),
+		s.Justify(s.Center),
+		s.Gap(4),
+	).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Start)).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				if confirmsOnly.Get() {
+					return icon(iconCircleCheck, 1.75)
+				}
+				return icon(iconTriangleAlert, 1.75)
+			}).Style(
+				s.Size(14, 14),
+				s.TextColor(func() s.Color {
+					if confirmsOnly.Get() {
+						return colors.ink2
+					}
+					return colors.warn
+				}),
+				s.Margin(2, 0, 0, 0),
+			)
+			ui.Text(noticeText).Style(
+				s.Font(textFont),
+				s.FontSize(captionSize),
+				s.LineHeight(1.5),
+				s.TextColor(colors.ink2),
+				s.MaxLines(2),
+				s.Ellipsis("…"),
+				s.Grow(1),
+				s.Shrink(1),
+			).Tooltip(noticeText)
 		})
-		if m.offersElevation() {
-			link := ui.ButtonBase(c).Height(20).Margin(0, 0, 0, 22).AlignSelf(ui.Start).TextColor(p.accentText).FocusRing(false)
-			if link.Hovered() {
-				link.TextColor(withAlpha(p.accentText, 0.75))
-			}
-			link.Children(func() {
-				ui.Text(c, i18n.Get("以管理员身份重新启动")).Font(mediumFont).FontSize(captionSize).SingleLine()
+		ui.Show(offersElev.Get, func() {
+			ui.ButtonBase().Style(
+				s.Height(20),
+				s.Margin(0, 0, 0, 22),
+				s.AlignSelf(s.Start),
+				s.TextColor(colors.accentText),
+				s.Hover(s.TextColor(colors.accentText.Alpha(0.75))),
+			).FocusRing(false).OnClick(func() {
+				if fn := ms.m.Actions.Elevate; fn != nil {
+					fn()
+				}
+			}).Children(func() {
+				ui.Text(ms.tr("以管理员身份重新启动")).Style(
+					s.Font(mediumFont),
+					s.FontSize(captionSize),
+					s.SingleLine(true),
+				)
 			})
-			if link.Clicked() && m.Actions.Elevate != nil {
-				m.Actions.Elevate()
-			}
-		}
+		})
 	})
 }
 
-func footer(c *ui.Context, p *palette, m *Model) {
-	ui.Row(c).Height(footerHeight).Padding(0, 14, 0, 22).AlignItems(ui.Center).Gap(6).Children(func() {
-		if m.View.Updated != "" {
-			label(c, i18n.Get("更新于"), captionSize, p.ink3)
-			label(c, m.View.Updated, captionSize, p.ink3).FontFeatures(tabular)
-		}
-		ui.Spacer(c)
-		gear := iconButton(c, p, iconSettings, i18n.Get("设置"), m.SettingsOpen, false)
-		if m.Update.HasBadge {
-			gear.Children(func() {
-				ui.Column(c).Absolute().Top(4).Right(4).Size(8, 8).Draw(func(pt *ui.Painter, r ui.Rect) {
-					pt.Fill(r, p.page, 4)
-					pt.Fill(ui.Rect{X: r.X + 1.5, Y: r.Y + 1.5, W: r.W - 3, H: r.H - 3}, p.danger, 2.5)
+func footer(ms *modelState) {
+	ui.Row().Style(
+		s.Height(footerHeight),
+		s.Padding(0, 14, 0, 22),
+		s.Align(s.Center),
+		s.Gap(6),
+	).Children(func() {
+		ui.Show(func() bool { return ms.view.Get().Updated != "" }, func() {
+			label(ms.tr("更新于"), captionSize, colors.ink3)
+			label(func() string { return ms.view.Get().Updated }, captionSize, colors.ink3).Style(s.FontFeatures(tabular))
+		})
+		ui.Spacer()
+		gear := iconButton(iconSettings, ms.tr("设置"), ms.settingsOpen, false).OnClick(func() {
+			ms.settingsOpen.Set(!ms.settingsOpen.Peek())
+		}).Children(func() {
+			ui.Show(func() bool { return ms.update.Get().HasBadge }, func() {
+				ui.Column().Style(
+					s.Position(s.Absolute),
+					s.Top(4),
+					s.Right(4),
+					s.Size(8, 8),
+				).Draw(func(pt *ui.Painter, r ui.Rect) {
+					pt.Fill(r, colors.page, 4)
+					pt.Fill(ui.Rect{X: r.X + 1.5, Y: r.Y + 1.5, W: r.W - 3, H: r.H - 3}, colors.danger, 2.5)
 				})
 			})
-		}
-		if gear.Clicked() {
-			m.SettingsOpen = !m.SettingsOpen
-		}
-		settings(c, p, m, gear)
+		})
+		settings(ms, gear)
 	})
 }

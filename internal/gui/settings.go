@@ -2,12 +2,18 @@ package gui
 
 import (
 	"github.com/dzshzx/power-meter/internal/i18n"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
 	settingsRow   = 44
 	settingsWidth = 288
+)
+
+var (
+	elevateHover = colors.accentSoft.Mix(colors.ink, 0.04)
+	elevatePress = colors.accentSoft.Mix(colors.ink, 0.08)
 )
 
 // languages 列出可选语言：跟随系统，以及各自母语名称的语言选项。
@@ -27,86 +33,126 @@ func languageName(value string) string {
 }
 
 // settings 在设置按钮上方弹出浮层，包含各项偏好设置行与 MiSans 许可要求的声明。
-func settings(c *ui.Context, p *palette, m *Model, anchor ui.Element) {
-	ui.PopoverBase(c.Key("settings"), anchor, &m.SettingsOpen, func(panel ui.Element) {
-		panel.AttachTo(anchor, ui.AnchorTopRight, ui.AnchorBottomRight).Margin(0, 0, 8, 0).Width(settingsWidth).
-			Padding(4, 0, 4, 0).Shadow(0, 8, 24, 0, p.shadow).Radius(groupRadius).Draw(outlined(p.popup, p.border, groupRadius)).
-			Font(textFont).TextColor(p.ink)
-		autostartRow(c, p, m)
-		settingsDivider(c, p)
-		languageRow(c, p, m)
-		settingsDivider(c, p)
-		updateRow(c, p, m)
-		settingsDivider(c, p)
-		ui.Row(c).Height(settingsRow).Padding(0, groupPadding, 0, groupPadding).AlignItems(ui.Center).Children(func() {
-			label(c, i18n.Get("当前权限"), bodySize, p.ink)
-			ui.Spacer(c)
-			mode := "普通模式"
-			if m.Elevated {
-				mode = "管理员模式"
-			}
-			label(c, i18n.Get(mode), bodySize, p.ink2)
+func settings(ms *modelState, anchor ui.Element) {
+	ui.PopoverBase(anchor, ms.settingsOpen, func(panel ui.Element) {
+		panel.Style(
+			s.Width(settingsWidth),
+			s.Padding(4, 0, 4, 0),
+			s.Radius(groupRadius),
+			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: colors.shadow}),
+			s.Font(textFont),
+			s.TextColor(colors.ink),
+		).Draw(outlined(colors.popup, colors.border, groupRadius))
+		autostartRow(ms)
+		settingsDivider()
+		languageRow(ms)
+		settingsDivider()
+		updateRow(ms)
+		settingsDivider()
+		ui.Row().Style(
+			s.Height(settingsRow),
+			s.Padding(0, groupPadding, 0, groupPadding),
+			s.Align(s.Center),
+		).Children(func() {
+			label(ms.tr("当前权限"), bodySize, colors.ink)
+			ui.Spacer()
+			label(func() string {
+				ms.language.Get()
+				if ms.elevated.Get() {
+					return i18n.Get("管理员模式")
+				}
+				return i18n.Get("普通模式")
+			}, bodySize, colors.ink2)
 		})
-		if !m.Elevated {
-			restart := ui.ButtonBase(c).Height(38).Margin(6, groupPadding, 4, groupPadding).Radius(buttonRadius).Justify(ui.Center).
-				AlignItems(ui.Center).Background(p.accentSoft).TextColor(p.accentText).FocusRing(false)
-			if restart.Pressed() {
-				restart.Background(p.accentSoft.Mix(p.ink, 0.08))
-			} else if restart.Hovered() {
-				restart.Background(p.accentSoft.Mix(p.ink, 0.04))
-			}
-			restart.Children(func() {
-				ui.Icon(c, icon(iconShield, 1.75)).Size(15, 15).Margin(0, 6, 0, 0)
-				ui.Text(c, i18n.Get("以管理员身份重新启动")).Font(mediumFont).FontSize(bodySize).SingleLine()
+		ui.Show(func() bool { return !ms.elevated.Get() }, func() {
+			ui.ButtonBase().Style(
+				s.Height(38),
+				s.Margin(6, groupPadding, 4, groupPadding),
+				s.Radius(buttonRadius),
+				s.Justify(s.Center),
+				s.Align(s.Center),
+				s.Background(colors.accentSoft),
+				s.TextColor(colors.accentText),
+				s.Hover(s.Background(elevateHover)),
+				s.Pressed(s.Background(elevatePress)),
+			).FocusRing(false).OnClick(func() {
+				if fn := ms.m.Actions.Elevate; fn != nil {
+					ms.settingsOpen.Set(false)
+					fn()
+				}
+			}).Children(func() {
+				ui.Icon(icon(iconShield, 1.75)).Style(s.Size(15, 15), s.Margin(0, 6, 0, 0))
+				ui.Text(ms.tr("以管理员身份重新启动")).Style(
+					s.Font(mediumFont),
+					s.FontSize(bodySize),
+					s.SingleLine(true),
+				)
 			})
-			if restart.Clicked() && m.Actions.Elevate != nil {
-				m.SettingsOpen = false
-				m.Actions.Elevate()
+		})
+		label(func() string {
+			ms.language.Get()
+			credit := i18n.Get("界面字体：MiSans")
+			if v := ms.update.Get().CurrentVersion; v != "" {
+				credit = "v" + v + " · " + credit
 			}
-		}
-		credit := i18n.Get("界面字体：MiSans")
-		if m.Update.CurrentVersion != "" {
-			credit = "v" + m.Update.CurrentVersion + " · " + credit
-		}
-		label(c, credit, captionSize, p.ink3).Margin(6, groupPadding, 8, groupPadding)
-	})
+			return credit
+		}, captionSize, colors.ink3).Style(s.Margin(6, groupPadding, 8, groupPadding))
+	}, ui.Placement{Side: ui.SideTop, Align: s.End, Offset: 8})
 }
 
-func settingsDivider(c *ui.Context, p *palette) {
-	ui.Column(c).Padding(0, groupPadding, 0, groupPadding).Children(func() { hairline(c, p) })
+func settingsDivider() {
+	ui.Column().Style(s.Padding(0, groupPadding, 0, groupPadding)).Children(func() { hairline() })
 }
 
-func autostartRow(c *ui.Context, p *palette, m *Model) {
-	on := m.Autostart.Checked
-	row := ui.SwitchBase(c.Key("autostart"), &on).Height(settingsRow).Padding(0, groupPadding, 0, groupPadding).
-		AlignItems(ui.Center).Disabled(!m.Autostart.Enabled).DimDisabled(false).FocusRing(false).Tooltip(m.Autostart.Tooltip).
-		Label(i18n.Get("开机自启"))
-	row.Children(func() {
-		color := p.ink
-		if !m.Autostart.Enabled {
-			color = p.ink3
-		}
-		label(c, i18n.Get("开机自启"), bodySize, color)
-		ui.Spacer(c)
-		switchTrack(c, p, m.Autostart.Checked, m.Autostart.Enabled)
+func autostartRow(ms *modelState) {
+	on := ui.NewSignal(ms.autostart.Peek().Checked)
+	ui.Watch(ms.autostart.Get, func(a, _ Autostart) {
+		on.Set(a.Checked)
 	})
-	if on != m.Autostart.Checked && m.Actions.SetAutostart != nil {
-		m.Actions.SetAutostart(on)
-	}
+	ui.Watch(on.Get, func(next, _ bool) {
+		cur := ms.autostart.Peek()
+		if cur.Enabled && next != cur.Checked && ms.m.Actions.SetAutostart != nil {
+			ms.m.Actions.SetAutostart(next)
+		}
+	})
+	ui.SwitchBase(on).Style(
+		s.Height(settingsRow),
+		s.Padding(0, groupPadding, 0, groupPadding),
+		s.Align(s.Center),
+	).Disabled(func() bool { return !ms.autostart.Get().Enabled }).DimDisabled(false).
+		FocusRing(false).
+		Tooltip(func() string { return ms.autostart.Get().Tooltip }).
+		Label(ms.tr("开机自启")).
+		Children(func() {
+			label(ms.tr("开机自启"), bodySize, func() s.Color {
+				if !ms.autostart.Get().Enabled {
+					return colors.ink3
+				}
+				return colors.ink
+			})
+			ui.Spacer()
+			switchTrack(ms)
+		})
 }
 
 // switchTrack 绘制 Miuix 风格的开关轨道（46×26 DIP）与白色滑块（20 DIP）。
-func switchTrack(c *ui.Context, p *palette, on, enabled bool) {
-	track := p.switchOff
-	if on {
-		track = p.accent
-	}
-	opacity := float32(1)
-	if !enabled {
-		opacity = 0.4
-	}
-	ui.Column(c).Size(46, 26).Opacity(opacity).Draw(func(pt *ui.Painter, r ui.Rect) {
-		pt.Fill(r, track, r.H/2)
+func switchTrack(ms *modelState) {
+	var trackEl ui.Element
+	ui.Column().Ref(&trackEl).Style(
+		s.Size(46, 26),
+		s.Opacity(func() float32 {
+			if ms.autostart.Get().Enabled {
+				return 1
+			}
+			return 0.4
+		}),
+	).Draw(func(pt *ui.Painter, r ui.Rect) {
+		on := ms.autostart.Peek().Checked
+		c := colors.switchOff
+		if on {
+			c = colors.accent
+		}
+		pt.Fill(r, c, r.H/2)
 		x := r.X + 3
 		if on {
 			x = r.X + r.W - 23
@@ -115,40 +161,75 @@ func switchTrack(c *ui.Context, p *palette, on, enabled bool) {
 		pt.Shadow(thumb, 10, 0, 1, 2, 0, argb(0x28000000))
 		pt.Fill(thumb, white, 10)
 	})
+	ui.Effect(func() {
+		ms.autostart.Get()
+		trackEl.Repaint()
+	})
 }
 
-func languageRow(c *ui.Context, p *palette, m *Model) {
-	chosen := m.Language
-	sel := ui.SelectBase(c.Key("language"), &chosen)
-	sel.Trigger.Height(settingsRow).Padding(0, 10, 0, groupPadding).AlignItems(ui.Center).FocusRing(false).
-		Label(i18n.Get("语言") + " / Language")
-	if sel.Trigger.Hovered() {
-		sel.Trigger.Background(p.hover)
-	}
-	sel.Trigger.Children(func() {
-		label(c, i18n.Get("语言"), bodySize, p.ink)
-		ui.Spacer(c)
-		label(c, languageName(m.Language), bodySize, p.ink2)
-		ui.Icon(c, icon(iconChevronDown, 1.75)).Size(16, 16).TextColor(p.ink3).Margin(0, 0, 0, 4)
+func languageRow(ms *modelState) {
+	chosen := ui.NewSignal(ms.language.Peek())
+	ui.Watch(ms.language.Get, func(lang, _ string) {
+		chosen.Set(lang)
 	})
-	sel.Popup(func(panel ui.Element) {
-		panel.Margin(4, 0, 0, 0).Padding(4).Shadow(0, 8, 24, 0, p.shadow).Radius(16).Draw(outlined(p.popup, p.border, 16)).
-			Width(160).Font(textFont).TextColor(p.ink)
-		for _, l := range languages {
-			item := sel.Item(l.value).Height(40).Padding(0, 12, 0, 12).AlignItems(ui.Center).FocusRing(false)
-			if item.Highlighted() {
-				item.Draw(shape(p.hover, 12))
-			}
-			item.Children(func() {
-				font, color := textFont, p.ink
-				if l.value == m.Language {
-					font, color = mediumFont, p.accent
-				}
-				ui.Text(c, i18n.Get(l.key)).Font(font).FontSize(bodySize).TextColor(color).SingleLine().Grow(1)
-			})
+	ui.Watch(chosen.Get, func(lang, _ string) {
+		if lang != ms.language.Peek() && ms.m.Actions.SetLanguage != nil {
+			ms.m.Actions.SetLanguage(lang)
 		}
 	})
-	if chosen != m.Language && m.Actions.SetLanguage != nil {
-		m.Actions.SetLanguage(chosen)
-	}
+	sel := ui.SelectBase(chosen)
+	sel.Trigger.Style(
+		s.Height(settingsRow),
+		s.Padding(0, 10, 0, groupPadding),
+		s.Align(s.Center),
+		s.Hover(s.Background(colors.hover)),
+	).FocusRing(false).Label(func() string {
+		ms.language.Get()
+		return i18n.Get("语言") + " / Language"
+	}).Children(func() {
+		label(ms.tr("语言"), bodySize, colors.ink)
+		ui.Spacer()
+		label(func() string { return languageName(ms.language.Get()) }, bodySize, colors.ink2)
+		ui.Icon(icon(iconChevronDown, 1.75)).Style(s.Size(16, 16), s.TextColor(colors.ink3), s.Margin(0, 0, 0, 4))
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Style(
+			s.Width(160),
+			s.Padding(4),
+			s.Radius(16),
+			s.Shadow(s.BoxShadow{Y: 8, Blur: 24, Color: colors.shadow}),
+			s.Font(textFont),
+			s.TextColor(colors.ink),
+		).Draw(outlined(colors.popup, colors.border, 16))
+		for _, l := range languages {
+			itemVal := l.value
+			itemKey := l.key
+			sel.Item(itemVal).Style(
+				s.Height(40),
+				s.Padding(0, 12, 0, 12),
+				s.Align(s.Center),
+				s.Radius(12),
+				s.Hover(s.Background(colors.hover)),
+				s.Focused(s.Background(colors.hover)),
+			).FocusRing(false).Children(func() {
+				ui.Text(ms.tr(itemKey)).Style(
+					s.Font(func() string {
+						if ms.language.Get() == itemVal {
+							return mediumFont
+						}
+						return textFont
+					}),
+					s.FontSize(bodySize),
+					s.TextColor(func() s.Color {
+						if ms.language.Get() == itemVal {
+							return colors.accent
+						}
+						return colors.ink
+					}),
+					s.SingleLine(true),
+					s.Grow(1),
+				)
+			})
+		}
+	}, ui.Placement{Side: ui.SideBottom, Align: s.End, Offset: 4})
 }

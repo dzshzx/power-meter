@@ -20,7 +20,6 @@ are the versions it was built with.
 | `github.com/egoist/mygo` | MIT | https://github.com/egoist/mygo |
 | `github.com/go-ole/go-ole` | MIT | https://github.com/go-ole/go-ole |
 | `github.com/go-text/typesetting` | Unlicense OR BSD-3-Clause | https://github.com/go-text/typesetting |
-| `golang.org/x/image` | BSD-3-Clause | https://go.googlesource.com/image |
 | `golang.org/x/net` | BSD-3-Clause | https://go.googlesource.com/net |
 | `golang.org/x/sys` | BSD-3-Clause | https://go.googlesource.com/sys |
 | `golang.org/x/text` | BSD-3-Clause | https://go.googlesource.com/text |

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/power-meter/internal/fonts"
 	"github.com/dzshzx/power-meter/internal/power"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,9 +21,20 @@ func TrayIcon(glyph string, accent power.Accent) []byte {
 	p := &trayPainter
 	p.Lock()
 	defer p.Unlock()
-	p.image = trayImage{glyph: glyph, tile: trayTile(accent)}
+	img := trayImage{glyph: glyph, tile: trayTile(accent)}
 	if p.tester == nil {
-		p.tester = ui.NewTester(p.image.view, TrayIconSize, TrayIconSize)
+		sig := ui.NewSignal(img)
+		p.sig = sig
+		p.tester = ui.NewTester(func() {
+			var box ui.Element
+			img.viewWith(&box, func() trayImage { return sig.Peek() })
+			ui.Effect(func() {
+				sig.Get()
+				box.Repaint()
+			})
+		}, TrayIconSize, TrayIconSize)
+	} else {
+		p.sig.Set(img)
 	}
 	p.tester.Frame()
 	return encode(p.tester.Image())
@@ -34,33 +46,41 @@ func TrayIcon(glyph string, accent power.Accent) []byte {
 var trayPainter struct {
 	sync.Mutex
 	tester *ui.Tester
-	image  trayImage
+	sig    *ui.Signal[trayImage]
 }
 
 // trayImage 表示单张托盘图标要绘制的内容。
 type trayImage struct {
 	glyph string
-	tile  ui.Color
+	tile  s.Color
 }
 
-func (m *trayImage) view(c *ui.Context) {
-	transparent(c)
-	ui.Column(c).Fill().Background(ui.Transparent).Draw(func(pt *ui.Painter, r ui.Rect) {
-		drawTrayIcon(pt, r, m.glyph, m.tile)
+func (m trayImage) view() {
+	m.viewWith(nil, func() trayImage { return m })
+}
+
+func (m trayImage) viewWith(ref *ui.Element, current func() trayImage) {
+	ui.Current().SetTheme(transparentTheme)
+	el := ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(func(pt *ui.Painter, r ui.Rect) {
+		cur := current()
+		drawTrayIcon(pt, r, cur.glyph, cur.tile)
 	})
+	if ref != nil {
+		el.Ref(ref)
+	}
 }
 
 // AppIcon 按指定像素尺寸绘制应用标志，用于窗口标题栏、安装程序及首帧读数前的托盘图标。
 func AppIcon(size int) []byte {
-	return encode(ui.Render(func(c *ui.Context) {
-		transparent(c)
-		ui.Column(c).Fill().Background(ui.Transparent).Draw(func(pt *ui.Painter, r ui.Rect) {
+	return encode(ui.Render(func() {
+		ui.Current().SetTheme(transparentTheme)
+		ui.Column().Style(s.Size(s.Fill, s.Fill), s.Background(s.Transparent)).Draw(func(pt *ui.Painter, r ui.Rect) {
 			drawAppMark(pt, r)
 		})
 	}, size, size, 1))
 }
 
-func drawTrayIcon(pt *ui.Painter, r ui.Rect, glyph string, tile ui.Color) {
+func drawTrayIcon(pt *ui.Painter, r ui.Rect, glyph string, tile s.Color) {
 	inset := r.W * 3 / 64
 	box := ui.Rect{X: r.X + inset, Y: r.Y + inset, W: r.W - 2*inset, H: r.H - 2*inset}
 	pt.Fill(box, tile, r.W*15/64)
@@ -68,9 +88,8 @@ func drawTrayIcon(pt *ui.Painter, r ui.Rect, glyph string, tile ui.Color) {
 	if len([]rune(glyph)) > 2 {
 		size = r.W * 26 / 64
 	}
-	s := ui.Span{Text: glyph, Font: figureFont, Size: size, Color: white}
-	w, h := pt.MeasureText(0, s)
-	pt.RichText(r.X+(r.W-w)/2, r.Y+(r.H-h)/2+r.H/64, 0, s)
+	l := pt.ShapeText(glyph, s.Of(s.Font(figureFont), s.FontSize(size)), 0)
+	pt.Text(l, r.X+(r.W-l.Width)/2, r.Y+(r.H-l.Height)/2+r.H/64, white)
 }
 
 // drawAppMark 绘制应用标志：绿色圆角底块配白色电池图标。
@@ -85,12 +104,12 @@ func drawAppMark(pt *ui.Painter, r ui.Rect) {
 // ensureFonts 在首次绘制前注册 MiSans 字体；若失败则回退到系统字体。
 func ensureFonts() { _ = fonts.Register() }
 
-// transparent 将窗口背景设为透明，使图标四角透出底层背景。
-func transparent(c *ui.Context) {
-	t := *c.Theme()
-	t.Background = ui.Transparent
-	c.SetTheme(&t)
-}
+// transparentTheme 将窗口背景设为透明，使图标四角透出底层背景。
+var transparentTheme = func() *ui.Theme {
+	t := ui.LightTheme()
+	t.Background = s.Transparent
+	return t
+}()
 
 func encode(img *image.RGBA) []byte {
 	var b bytes.Buffer
