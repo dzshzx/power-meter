@@ -6,127 +6,147 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 func TestManagerDevSkipsAutoCheck(t *testing.T) {
-	var hits atomic.Int32
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	mgr := NewManager(Config{
-		CurrentVersion: "0.0.0",
-		Client:         srv.Client(),
-		Sources:        []MetadataSource{{URL: srv.URL + "/update.json", Authoritative: true}},
-		CacheDir:       t.TempDir(),
-		ReadSkipped:    func() string { return "" },
-		SaveSkipped:    func(string) error { return nil },
+	synctest.Test(t, func(t *testing.T) {
+		hits := 0
+		mgr := NewManager(Config{
+			CurrentVersion: "0.0.0",
+			Sources:        []MetadataSource{{URL: "https://example.com/update.json"}},
+			Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				hits++
+				return jsonResponse(http.StatusInternalServerError, nil), nil
+			})},
+		})
+		defer mgr.Close()
+		mgr.CheckAuto()
+		synctest.Wait()
+		if hits != 0 {
+			t.Fatal("开发版不应自动检查更新")
+		}
+		mgr.CheckManual()
+		synctest.Wait()
+		if hits != 1 {
+			t.Fatalf("开发版手动检查请求次数 = %d，期望 1", hits)
+		}
 	})
-	defer mgr.Close()
-
-	mgr.CheckAuto()
-	if hits.Load() != 0 {
-		t.Fatal("dev build must skip automatic update check")
-	}
 }
 
 func TestManagerAutoCheckJoinsManualAndRespectsSkip(t *testing.T) {
-	payload := []byte("portable-payload-1.6.8")
-	hash := sha256Hex(payload)
-
-	gate := make(chan struct{})
-	started := make(chan struct{}, 1)
-	var manifestHits atomic.Int32
-
-	var srv *httptest.Server
-	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/update.json" {
-			manifestHits.Add(1)
-			select {
-			case started <- struct{}{}:
-			default:
-			}
-			<-gate
-			m := sampleManifest("1.6.8", hash, hash)
-			m.Assets.Portable.Size = int64(len(payload))
-			m.Assets.Portable.URLs = []string{srv.URL + "/portable.exe"}
-			m.Assets.Installer.Size = int64(len(payload))
-			m.Assets.Installer.URLs = []string{srv.URL + "/setup.exe"}
-			_ = json.NewEncoder(w).Encode(m)
-			return
+	synctest.Test(t, func(t *testing.T) {
+		body, err := json.Marshal(sampleManifest("1.6.8", testHashInstallerA, testHashPortableA))
+		if err != nil {
+			t.Fatal(err)
 		}
-		_, _ = w.Write(payload)
-	}))
-	defer srv.Close()
+		gate := make(chan struct{})
+		var hits atomic.Int32
+		var saved string
+		var res ManualResult
+		mgr := NewManager(Config{
+			CurrentVersion: "1.6.7",
+			Location:       time.UTC,
+			Sources:        []MetadataSource{{URL: "https://example.com/update.json"}},
+			Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				hits.Add(1)
+				<-gate
+				return jsonResponse(http.StatusOK, body), nil
+			})},
+			ReadSkipped:    func() string { return "1.6.8" },
+			SaveSkipped:    func(v string) error { saved = v; return nil },
+			OnManualResult: func(r ManualResult) { res = r },
+		})
+		defer mgr.Close()
 
-	manualDone := make(chan ManualResult, 2)
-	var skippedMu sync.Mutex
-	skipped := "1.6.8"
+		mgr.CheckAuto()
+		synctest.Wait()
+		if hits.Load() != 1 {
+			t.Fatal("自动检查未发出单次请求")
+		}
+		mgr.CheckManual()
+		close(gate)
+		synctest.Wait()
+		if res.Outcome != OutcomeAvailable || res.LatestVersion != "1.6.8" {
+			t.Fatalf("unexpected manual result: %+v", res)
+		}
+		if hits.Load() != 1 {
+			t.Fatalf("expected shared in-flight request, got %d hits", hits.Load())
+		}
+		st := mgr.State()
+		if st.Phase != PhaseAvailable || !st.HasBadge || !st.DialogOpen || st.PublishedAt != "2026-12-03 08:00" {
+			t.Fatalf("unexpected state after joined manual check: %+v", st)
+		}
 
-	mgr := NewManager(Config{
-		CurrentVersion: "1.6.7",
-		Mode:           ModePortable,
-		Client:         srv.Client(),
-		Sources:        []MetadataSource{{URL: srv.URL + "/update.json", Authoritative: true}},
-		CacheDir:       t.TempDir(),
-		Location:       time.UTC,
-		ReadSkipped: func() string {
-			skippedMu.Lock()
-			defer skippedMu.Unlock()
-			return skipped
-		},
-		SaveSkipped: func(v string) error {
-			skippedMu.Lock()
-			defer skippedMu.Unlock()
-			skipped = v
-			return nil
-		},
-		OnManualResult: func(r ManualResult) { manualDone <- r },
+		mgr.Dismiss()
+		st = mgr.State()
+		if st.DialogOpen || !st.HasBadge {
+			t.Fatalf("Dismiss should close dialog and keep badge: %+v", st)
+		}
+
+		mgr.Skip()
+		st = mgr.State()
+		if st.DialogOpen || st.HasBadge || st.Phase != PhaseIdle {
+			t.Fatalf("Skip should clear badge and return to idle: %+v", st)
+		}
+		if saved != "1.6.8" {
+			t.Fatalf("保存的跳过版本 = %q，期望 1.6.8", saved)
+		}
 	})
-	defer mgr.Close()
+}
 
-	// 先触发自动检查，等待请求发出后再触发手动检查，验证共用同一请求且绕过 SkippedVersion。
-	mgr.CheckAuto()
-	<-started
-	mgr.CheckManual()
-	close(gate)
-
-	res := <-manualDone
-	if res.Outcome != OutcomeAvailable || res.LatestVersion != "1.6.8" {
-		t.Fatalf("unexpected manual result: %+v", res)
-	}
-	if manifestHits.Load() != 1 {
-		t.Fatalf("expected shared in-flight request, got %d hits", manifestHits.Load())
-	}
-	st := mgr.State()
-	if st.Phase != PhaseAvailable || !st.HasBadge || !st.DialogOpen || st.PublishedAt != "2026-12-03 08:00" {
-		t.Fatalf("unexpected state after joined manual check: %+v", st)
-	}
-
-	// Dismiss 关弹层但保留红点。
-	mgr.Dismiss()
-	st = mgr.State()
-	if st.DialogOpen || !st.HasBadge {
-		t.Fatalf("Dismiss should close dialog and keep badge: %+v", st)
-	}
-
-	// Skip 写入 SkippedVersion、关弹层并清红点。
-	mgr.Skip()
-	st = mgr.State()
-	if st.DialogOpen || st.HasBadge || st.Phase != PhaseIdle {
-		t.Fatalf("Skip should clear badge and return to idle: %+v", st)
-	}
-	skippedMu.Lock()
-	gotSkipped := skipped
-	skippedMu.Unlock()
-	if gotSkipped != "1.6.8" {
-		t.Fatalf("skipped version = %q, want 1.6.8", gotSkipped)
+func TestManagerAutoAndManualChecks(t *testing.T) {
+	for _, tc := range []struct {
+		name, version, skipped string
+		autoPhase, manualPhase Phase
+		outcome                ManualOutcome
+	}{
+		{"新版", "1.6.8", "", PhaseAvailable, PhaseAvailable, OutcomeAvailable},
+		{"已跳过", "1.6.8", "1.6.8", PhaseIdle, PhaseAvailable, OutcomeAvailable},
+		{"已是最新", "1.6.7", "", PhaseIdle, PhaseUpToDate, OutcomeUpToDate},
+		{"请求失败", "", "", PhaseIdle, PhaseError, OutcomeError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var results []ManualResult
+				hits := 0
+				mgr := NewManager(Config{
+					CurrentVersion: "1.6.7",
+					Sources:        []MetadataSource{{URL: "https://example.com/update.json"}},
+					Client: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+						hits++
+						if tc.version == "" {
+							return jsonResponse(http.StatusInternalServerError, nil), nil
+						}
+						body, err := json.Marshal(sampleManifest(tc.version, testHashInstallerA, testHashPortableA))
+						return jsonResponse(http.StatusOK, body), err
+					})},
+					ReadSkipped:    func() string { return tc.skipped },
+					OnManualResult: func(r ManualResult) { results = append(results, r) },
+				})
+				defer mgr.Close()
+				mgr.CheckAuto()
+				synctest.Wait()
+				mgr.CheckAuto()
+				synctest.Wait()
+				st := mgr.State()
+				if hits != 1 || st.Phase != tc.autoPhase || st.HasBadge != (tc.autoPhase == PhaseAvailable) || st.DialogOpen || st.ErrorText != "" || len(results) != 0 {
+					t.Fatalf("自动检查请求 %d 次，状态 %+v，手动结果 %+v", hits, st, results)
+				}
+				mgr.CheckManual()
+				synctest.Wait()
+				st = mgr.State()
+				if hits != 2 || st.Phase != tc.manualPhase || len(results) != 1 || results[0].Outcome != tc.outcome {
+					t.Fatalf("手动检查后共请求 %d 次，状态 %+v，手动结果 %+v", hits, st, results)
+				}
+				if (st.ErrorText != "") != (tc.outcome == OutcomeError) || st.ErrorText != results[0].ErrorText {
+					t.Fatalf("状态错误信息 %q，手动结果 %+v", st.ErrorText, results[0])
+				}
+			})
+		})
 	}
 }
 
@@ -204,62 +224,4 @@ func TestManagerDownloadVerifyApplyAndRetry(t *testing.T) {
 	if applyAttempts.Load() != 2 {
 		t.Fatalf("expected 2 apply attempts, got %d", applyAttempts.Load())
 	}
-}
-
-func TestManagerAutoCheckSilentOnSkippedUpToDateAndError(t *testing.T) {
-	t.Run("skipped stays silent", func(t *testing.T) {
-		done := make(chan struct{})
-		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(sampleManifest("1.6.8", testHashInstallerA, testHashPortableA))
-		}))
-		defer srv.Close()
-
-		mgr := NewManager(Config{
-			CurrentVersion: "1.6.7",
-			Client:         srv.Client(),
-			Sources:        []MetadataSource{{URL: srv.URL + "/update.json", Authoritative: true}},
-			CacheDir:       t.TempDir(),
-			ReadSkipped:    func() string { return "1.6.8" },
-			SaveSkipped:    func(string) error { return nil },
-			OnChange: func(State) {
-				select {
-				case done <- struct{}{}:
-				default:
-				}
-			},
-		})
-		defer mgr.Close()
-
-		mgr.CheckAuto()
-		<-done
-		st := mgr.State()
-		if st.HasBadge || st.DialogOpen || st.Phase != PhaseIdle {
-			t.Fatalf("skipped version should remain silent: %+v", st)
-		}
-	})
-
-	t.Run("up to date manual reports outcome", func(t *testing.T) {
-		srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			_ = json.NewEncoder(w).Encode(sampleManifest("1.6.7", testHashInstallerA, testHashPortableA))
-		}))
-		defer srv.Close()
-
-		manualDone := make(chan ManualResult, 1)
-		mgr := NewManager(Config{
-			CurrentVersion: "1.6.7",
-			Client:         srv.Client(),
-			Sources:        []MetadataSource{{URL: srv.URL + "/update.json", Authoritative: true}},
-			CacheDir:       t.TempDir(),
-			ReadSkipped:    func() string { return "" },
-			SaveSkipped:    func(string) error { return nil },
-			OnManualResult: func(r ManualResult) { manualDone <- r },
-		})
-		defer mgr.Close()
-
-		mgr.CheckManual()
-		res := <-manualDone
-		if res.Outcome != OutcomeUpToDate || mgr.State().Phase != PhaseUpToDate {
-			t.Fatalf("expected OutcomeUpToDate: %+v state=%+v", res, mgr.State())
-		}
-	})
 }
