@@ -234,8 +234,7 @@ MiSans 的许可不允许单独分发字体文件，所以字体不进仓库：`
 Go 测试）。Windows 上的测试、可执行文件冒烟测试与安装实测见
 `docs/testing/manual-ci.md`；真实电池状态、已安装驱动和管理员启动的本机实测见
 `docs/testing/host-acceptance.md`。窗口布局、界面语言与安装包的行为见
-`docs/testing/ui-localization.md`。界面改动先取字体，再用
-`POWERMETER_PREVIEW_DIR=<目录> go test -run TestPreviews ./internal/gui` 渲染全部状态的预览图。
+[界面与按需预览](docs/testing/ui-localization.md)。
 
 `dist/` 是本地构建目录，不纳入版本控制。
 

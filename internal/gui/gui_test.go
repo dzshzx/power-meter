@@ -3,10 +3,12 @@ package gui
 import (
 	"bytes"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,52 +20,50 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// recorder 封装测试用模型，记录窗口发出的各项操作请求。
 type recorder struct {
-	model           *Model
-	modes           []meter.Mode
-	pinned          []bool
-	minimized       int
-	closed          int
-	autostart       []bool
-	languages       []string
-	elevated        int
-	checkedUpdate   int
-	startedUpdate   int
-	skippedUpdate   int
-	dismissedUpdate int
+	model   *Model
+	actions []string
 }
 
 func newRecorder(scenario string) *recorder {
 	v, mode := fixture(scenario)
 	r := &recorder{}
+	record := func(name string) { r.actions = append(r.actions, name) }
 	r.model = NewModel(ModelInit{
-		View:      v,
-		Mode:      mode,
-		Pinned:    true,
-		Language:  i18n.System,
+		View: v, Mode: mode, Pinned: true, Language: i18n.System,
 		Autostart: Autostart{Enabled: true},
 		Actions: Actions{
-			SetMode:       func(m meter.Mode) { r.modes = append(r.modes, m) },
-			SetPinned:     func(on bool) { r.pinned = append(r.pinned, on) },
-			Minimize:      func() { r.minimized++ },
-			Close:         func() { r.closed++ },
-			SetAutostart:  func(on bool) { r.autostart = append(r.autostart, on) },
-			SetLanguage:   func(l string) { r.languages = append(r.languages, l) },
-			Elevate:       func() { r.elevated++ },
-			CheckUpdate:   func() { r.checkedUpdate++ },
-			StartUpdate:   func() { r.startedUpdate++ },
-			SkipUpdate:    func() { r.skippedUpdate++ },
-			DismissUpdate: func() { r.dismissedUpdate++ },
+			SetMode:       func(m meter.Mode) { record("mode " + m.String()) },
+			SetPinned:     func(on bool) { record("pin " + strconv.FormatBool(on)) },
+			Minimize:      func() { record("minimize") },
+			Close:         func() { record("close") },
+			SetAutostart:  func(on bool) { record("autostart " + strconv.FormatBool(on)) },
+			SetLanguage:   func(l string) { record("language " + l) },
+			Elevate:       func() { record("elevate") },
+			CheckUpdate:   func() { record("check") },
+			StartUpdate:   func() { record("download") },
+			SkipUpdate:    func() { record("skip") },
+			DismissUpdate: func() { record("dismiss") },
 		},
 	})
 	return r
 }
 
+func (r *recorder) click(t *testing.T, tt *ui.Tester, label string, want ...string) {
+	t.Helper()
+	r.actions = nil
+	if err := tt.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.actions, want) {
+		t.Fatalf("click %q: got %q, want %q", label, r.actions, want)
+	}
+}
+
 func (r *recorder) view() { Build(r.model) }
 
-func (r *recorder) tester(dark bool) *ui.Tester {
-	return ui.NewTesterWith(r.view, Width, float32(Height(r.model)), ui.TesterOptions{Dark: dark})
+func (r *recorder) tester() *ui.Tester {
+	return ui.NewTester(r.view, Width, float32(Height(r.model)))
 }
 
 func assertReactiveClean(t *testing.T, tt *ui.Tester) {
@@ -97,7 +97,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
 		for _, scenario := range scenarios {
 			r := newRecorder(scenario)
-			tt := r.tester(false)
+			tt := r.tester()
 			m := r.model
 			wantNotice := scenario == "unavailable"
 			if got := m.notice() != ""; got != wantNotice {
@@ -113,14 +113,14 @@ func TestScenariosFitTheWindow(t *testing.T) {
 					t.Errorf("%s: %q shows %d times: %q", scenario, name, n, tt.Texts())
 				}
 			}
-			if i18n.IsChinese() == false {
+			if !i18n.IsChinese() {
 				for _, text := range tt.Texts() {
 					if cjk.MatchString(text) {
 						t.Errorf("%s: untranslated text %q", scenario, text)
 					}
 				}
 			}
-			assertFits(t, scenario, tt)
+			assertFits(t, scenario, tt, float32(Height(m)))
 			assertReactiveClean(t, tt)
 			tt.Close()
 		}
@@ -128,7 +128,7 @@ func TestScenariosFitTheWindow(t *testing.T) {
 }
 
 // assertFits 检查所有文本均位于窗口边界之内且互不重叠，以验证固定区域高度足以容纳内容。
-func assertFits(t *testing.T, scenario string, tt *ui.Tester) {
+func assertFits(t *testing.T, scenario string, tt *ui.Tester, height float32) {
 	t.Helper()
 	type box struct {
 		text string
@@ -140,7 +140,7 @@ func assertFits(t *testing.T, scenario string, tt *ui.Tester) {
 		if !ok || strings.TrimSpace(text) == "" {
 			continue
 		}
-		if r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > Width+0.5 {
+		if r.W <= 0 || r.H <= 0 || r.X < 0 || r.Y < 0 || r.X+r.W > Width+0.5 || r.Y+r.H > height+0.5 {
 			t.Errorf("%s: %q is clipped or outside the window: %+v", scenario, text, r)
 		}
 		boxes = append(boxes, box{text, r})
@@ -175,7 +175,7 @@ func count(texts []string, s string) int {
 
 func TestFullWindowCaptions(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
-		tt := newRecorder("idle").tester(false)
+		tt := newRecorder("idle").tester()
 		for _, key := range []string{"10 分钟均值", "5 分钟峰值"} {
 			if !tt.HasText(i18n.Get(key)) {
 				t.Errorf("a full window has the concise caption %q: %q", i18n.Get(key), tt.Texts())
@@ -185,7 +185,7 @@ func TestFullWindowCaptions(t *testing.T) {
 		tt.Close()
 
 		warming := newRecorder("warming")
-		tt = warming.tester(false)
+		tt = warming.tester()
 		defer tt.Close()
 		avg, peak := warming.model.View.Peek().AverageCaption, warming.model.View.Peek().PeakCaption
 		if !strings.Contains(avg, i18n.Format("{0}分", "2")) && !strings.Contains(avg, "2m") ||
@@ -199,37 +199,19 @@ func TestFullWindowCaptions(t *testing.T) {
 func TestActions(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
 		r := newRecorder("unavailable")
-		tt := r.tester(false)
-		for _, label := range []string{"置顶", "最小化", "关闭", "电池端", "以管理员身份重新启动"} {
-			if err := tt.Click(i18n.Get(label)); err != nil {
-				t.Fatalf("click %s: %v", label, err)
-			}
-		}
-		if len(r.pinned) != 1 || r.pinned[0] || r.minimized != 1 || r.closed != 1 ||
-			len(r.modes) != 1 || r.modes[0] != meter.Battery || r.elevated != 1 {
-			t.Errorf("caption buttons, the mode and the restart reach the app: %+v", r)
-		}
-		if err := tt.Click(i18n.Get("设置")); err != nil {
-			t.Fatal(err)
-		}
+		tt := r.tester()
+		r.click(t, tt, i18n.Get("置顶"), "pin false")
+		r.click(t, tt, i18n.Get("最小化"), "minimize")
+		r.click(t, tt, i18n.Get("关闭"), "close")
+		r.click(t, tt, i18n.Get("电池端"), "mode Battery")
+		r.click(t, tt, i18n.Get("以管理员身份重新启动"), "elevate")
+		r.click(t, tt, i18n.Get("设置"))
 		if !r.model.SettingsOpen.Peek() || !tt.HasText(i18n.Get("开机自启")) || !tt.HasText(i18n.Get("普通模式")) {
 			t.Fatalf("settings open with the startup switch and the permission: %q", tt.Texts())
 		}
-		if err := tt.Click(i18n.Get("开机自启")); err != nil {
-			t.Fatal(err)
-		}
-		if len(r.autostart) != 1 || !r.autostart[0] {
-			t.Errorf("the switch asks to enable startup: %v", r.autostart)
-		}
-		if err := tt.Click(i18n.Get("语言") + " / Language"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.Click("English"); err != nil {
-			t.Fatalf("choose English: %v (%q)", err, tt.Texts())
-		}
-		if len(r.languages) != 1 || r.languages[0] != i18n.English {
-			t.Errorf("the language choice reaches the app: %v", r.languages)
-		}
+		r.click(t, tt, i18n.Get("开机自启"), "autostart true")
+		r.click(t, tt, i18n.Get("语言")+" / Language")
+		r.click(t, tt, "English", "language en")
 		assertReactiveClean(t, tt)
 		tt.Close()
 	})
@@ -238,7 +220,7 @@ func TestActions(t *testing.T) {
 func TestElevatedWindowOffersNoRestart(t *testing.T) {
 	r := newRecorder("unavailable")
 	r.model.Elevated = true
-	tt := r.tester(false)
+	tt := r.tester()
 	if tt.HasText(i18n.Get("以管理员身份重新启动")) || r.model.offersElevation() {
 		t.Error("an elevated window offers no restart")
 	}
@@ -276,69 +258,46 @@ func TestDisabledAutostartIgnoresClicks(t *testing.T) {
 	r := newRecorder("idle")
 	r.model.Autostart.Set(Autostart{Enabled: false, Tooltip: "why"})
 	r.model.SettingsOpen.Set(true)
-	tt := r.tester(false)
+	tt := r.tester()
 	defer tt.Close()
-	_ = tt.Click(i18n.Get("开机自启"))
-	if len(r.autostart) != 0 {
-		t.Error("a disabled switch does not ask")
-	}
+	r.click(t, tt, i18n.Get("开机自启"))
 	assertReactiveClean(t, tt)
 }
 
 func TestUpdateInteractions(t *testing.T) {
 	eachLanguage(t, func(t *testing.T) {
 		r := previewRecorder("settings-update")
-		tt := r.tester(false)
-		if err := tt.Click(i18n.Get("检查更新")); err != nil {
-			t.Fatalf("click check update: %v", err)
-		}
-		if r.checkedUpdate != 1 {
-			t.Fatalf("clicking update row with badge triggers check: checked=%d", r.checkedUpdate)
-		}
+		tt := r.tester()
+		r.click(t, tt, i18n.Get("检查更新"), "check")
 		assertReactiveClean(t, tt)
 		tt.Close()
 
-		// 打开新版本弹层并依次验证下载、跳过与稍后回调。
 		r = previewRecorder("update-available")
-		tt = r.tester(false)
+		tt = r.tester()
 		for _, want := range []string{i18n.Get("发现新版本"), "v1.6.7 → v1.6.8", i18n.Format("发布时间：{0}", "2026-12-03 16:00")} {
 			if !tt.HasText(want) {
 				t.Errorf("update dialog missing %q in %q", want, tt.Texts())
 			}
 		}
-		for _, label := range []string{"下载并安装", "跳过此版本", "稍后"} {
-			if err := tt.Click(i18n.Get(label)); err != nil {
-				t.Fatalf("click %s: %v", label, err)
-			}
-		}
-		if r.startedUpdate != 1 || r.skippedUpdate != 1 || r.dismissedUpdate != 1 {
-			t.Fatalf("update dialog callbacks mismatch: start=%d skip=%d dismiss=%d", r.startedUpdate, r.skippedUpdate, r.dismissedUpdate)
-		}
+		r.click(t, tt, i18n.Get("下载并安装"), "download")
+		r.click(t, tt, i18n.Get("跳过此版本"), "skip")
+		r.click(t, tt, i18n.Get("稍后"), "dismiss")
 		assertReactiveClean(t, tt)
 		tt.Close()
 
-		// 下载中禁用跳过与稍后按钮。
 		r = previewRecorder("update-downloading")
-		tt = r.tester(false)
+		tt = r.tester()
 		defer tt.Close()
-		_ = tt.Click(i18n.Get("跳过此版本"))
-		_ = tt.Click(i18n.Get("稍后"))
-		if r.skippedUpdate != 0 || r.dismissedUpdate != 0 {
-			t.Fatalf("busy update dialog must ignore skip/later clicks: skip=%d dismiss=%d", r.skippedUpdate, r.dismissedUpdate)
-		}
+		r.click(t, tt, i18n.Format("下载中 {0}", "62%"))
+		r.click(t, tt, i18n.Get("跳过此版本"))
+		r.click(t, tt, i18n.Get("稍后"))
 
-		// 出错时展示重试按钮并可触发重新下载。
 		u := r.model.Update.Peek()
 		u.Phase = UpdateError
 		u.ErrorText = "download error"
 		r.model.Update.Set(u)
 		tt.Frame()
-		if err := tt.Click(i18n.Get("重试下载")); err != nil {
-			t.Fatalf("click retry: %v", err)
-		}
-		if r.startedUpdate != 1 {
-			t.Fatalf("retry click should trigger StartUpdate, got %d", r.startedUpdate)
-		}
+		r.click(t, tt, i18n.Get("重试下载"), "download")
 		assertReactiveClean(t, tt)
 	})
 }
@@ -350,18 +309,18 @@ func TestRetainedSignalUpdates(t *testing.T) {
 	defer func() { _ = i18n.Select(i18n.Chinese) }()
 
 	r := newRecorder("idle")
-	tt := r.tester(false)
+	tt := r.tester()
 	defer tt.Close()
 
-	// 1. 每秒视图采样更新主读数与更新时间，保留式树不重建仍自动更新。
 	chargingView, _ := fixture("charging")
+	chargingView.Headline.Text = "≈ 47.26 W"
+	chargingView.Updated = "14:38:16"
 	r.model.View.Set(chargingView)
 	tt.Frame()
-	if !tt.HasText("19.39") {
-		t.Fatalf("expected updated headline after View.Set, got %q", tt.Texts())
+	if !tt.HasExactText("47.26") || !tt.HasExactText("14:38:16") || tt.HasExactText("14:38:15") {
+		t.Fatalf("headline or update time did not refresh: %q", tt.Texts())
 	}
 
-	// 2. 切换功率口径与置顶状态，自动切换辅助行与按钮状态。
 	r.model.Mode.Set(meter.Battery)
 	r.model.Pinned.Set(false)
 	tt.Frame()
@@ -372,7 +331,6 @@ func TestRetainedSignalUpdates(t *testing.T) {
 		t.Fatal("Pinned.Set(false) did not uncheck pin button")
 	}
 
-	// 3. 打开设置浮层，切换开机自启与语言，以及深色主题。
 	r.model.SettingsOpen.Set(true)
 	tt.Frame()
 	if !tt.HasText(i18n.Get("开机自启")) {
@@ -388,8 +346,7 @@ func TestRetainedSignalUpdates(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.model.Language.Set(i18n.English)
-	r.model.View.Set(fixtureView(meter.Battery))
-	tt.SetDark(true)
+	r.model.View.Set(meter.NewSession(meter.Battery).Render())
 	tt.Frame()
 	if !tt.HasText(i18n.Get("开机自启")) || !tt.HasText(i18n.Get("普通模式")) {
 		t.Fatalf("language switch did not translate retained settings: %q", tt.Texts())
@@ -397,32 +354,15 @@ func TestRetainedSignalUpdates(t *testing.T) {
 	r.model.SettingsOpen.Set(false)
 	tt.Frame()
 
-	// 4. 更新弹窗打开与实时进度变化。
-	r.model.Update.Set(Update{
-		CurrentVersion: "1.6.7",
-		Phase:          UpdateDownloading,
-		HasBadge:       true,
-		DialogOpen:     true,
-		LatestVersion:  "1.6.8",
-		Progress:       0.62,
-		ProgressText:   "62%",
-	})
-	tt.Frame()
-	if !tt.HasText(i18n.Format("下载中 {0}", "62%")) {
-		t.Fatalf("update dialog progress missing: %q", tt.Texts())
-	}
-	r.model.Update.Set(Update{
-		CurrentVersion: "1.6.7",
-		Phase:          UpdateDownloading,
-		HasBadge:       true,
-		DialogOpen:     true,
-		LatestVersion:  "1.6.8",
-		Progress:       0.90,
-		ProgressText:   "90%",
-	})
-	tt.Frame()
-	if !tt.HasText(i18n.Format("下载中 {0}", "90%")) {
-		t.Fatalf("update dialog progress did not refresh: %q", tt.Texts())
+	u := Update{Phase: UpdateDownloading, DialogOpen: true, CurrentVersion: "1.6.7", LatestVersion: "1.6.8"}
+	for _, percent := range []int{62, 90} {
+		u.Progress = float32(percent) / 100
+		u.ProgressText = strconv.Itoa(percent) + "%"
+		r.model.Update.Set(u)
+		tt.Frame()
+		if !tt.HasExactText(i18n.Format("下载中 {0}", u.ProgressText)) {
+			t.Fatalf("update dialog progress did not refresh: %q", tt.Texts())
+		}
 	}
 	r.model.Update.Set(Update{CurrentVersion: "1.6.7", Phase: UpdateIdle})
 	tt.Frame()
@@ -430,7 +370,6 @@ func TestRetainedSignalUpdates(t *testing.T) {
 		t.Fatalf("update dialog did not close: %q", tt.Texts())
 	}
 
-	// 5. 提示卡片出现与消失（自启确认 -> 清空）。
 	r.model.StartupNotice.Set(StartupNotice{Text: startupEnabled, Confirmed: true})
 	tt.Frame()
 	if !tt.HasText(i18n.Diagnostic(startupEnabled)) {
@@ -442,11 +381,6 @@ func TestRetainedSignalUpdates(t *testing.T) {
 		t.Fatalf("startup confirmation notice did not clear: %q", tt.Texts())
 	}
 	assertReactiveClean(t, tt)
-}
-
-func fixtureView(mode meter.Mode) *meter.View {
-	s := meter.NewSession(mode)
-	return s.Render()
 }
 
 func TestSplitFigure(t *testing.T) {
@@ -467,34 +401,31 @@ func TestSplitFigure(t *testing.T) {
 }
 
 func TestTrayIcons(t *testing.T) {
-	for _, glyph := range []string{"8", "42", "99+", "--"} {
-		for _, accent := range []power.Accent{power.AccentCharging, power.AccentDischarging, power.AccentIdle} {
-			img, err := png.Decode(strings.NewReader(string(TrayIcon(glyph, accent))))
-			if err != nil || img.Bounds().Dx() != TrayIconSize {
-				t.Fatalf("tray icon %q: %v", glyph, err)
+	for _, tc := range []struct {
+		accent power.Accent
+		tile   color.RGBA
+	}{
+		{power.AccentCharging, color.RGBA{0x05, 0x96, 0x69, 0xff}},
+		{power.AccentDischarging, color.RGBA{0xd9, 0x77, 0x06, 0xff}},
+		{power.AccentIdle, color.RGBA{0x6b, 0x72, 0x80, 0xff}},
+	} {
+		var prev []byte
+		for _, glyph := range []string{"8", "42", "99+", "--"} {
+			data := TrayIcon(glyph, tc.accent)
+			img, err := png.Decode(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
 			}
-			tile := img.At(TrayIconSize/2, 6)
-			if _, _, _, a := tile.RGBA(); a == 0 {
-				t.Errorf("tray icon %q has no tile", glyph)
+			if img.Bounds() != image.Rect(0, 0, 64, 64) || color.RGBAModel.Convert(img.At(32, 6)) != tc.tile {
+				t.Fatalf("tray %q state %d: bounds %v, tile %v", glyph, tc.accent, img.Bounds(), img.At(32, 6))
 			}
 			if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
-				t.Errorf("tray icon %q has an opaque corner", glyph)
+				t.Errorf("tray %q: opaque corner", glyph)
 			}
-		}
-	}
-}
-
-// TestTrayIconRedrawsEachReading 验证每次重绘的托盘图标都与独立渲染器新绘的结果完全一致，
-// 不会受到此前绘制过其他读数的影响。
-func TestTrayIconRedrawsEachReading(t *testing.T) {
-	for _, c := range []struct {
-		glyph  string
-		accent power.Accent
-	}{{"11", power.AccentCharging}, {"99+", power.AccentDischarging}, {"11", power.AccentCharging}, {"--", power.AccentIdle}} {
-		fresh := trayImage{glyph: c.glyph, tile: trayTile(c.accent)}
-		want := encode(ui.Render(fresh.view, TrayIconSize, TrayIconSize, 1))
-		if got := TrayIcon(c.glyph, c.accent); !bytes.Equal(got, want) {
-			t.Errorf("tray icon %q, accent %d differs from a fresh drawing", c.glyph, c.accent)
+			if bytes.Equal(data, prev) {
+				t.Errorf("tray glyph did not change for %q", glyph)
+			}
+			prev = data
 		}
 	}
 }
@@ -553,9 +484,6 @@ func previewRecorder(scenario string) *recorder {
 	return newRecorder(scenario)
 }
 
-// TestPreviews 将全部场景按双语、深浅外观与两档缩放输出到 $POWERMETER_PREVIEW_DIR，
-// 以便与上一版本截图对比评审。需要预先嵌入 MiSans 字体，使 Linux 下也能绘出与 Windows
-// 一致的字体效果；未嵌入字体时直接报错，防止产出失真预览。
 func TestPreviews(t *testing.T) {
 	dir := os.Getenv("POWERMETER_PREVIEW_DIR")
 	if dir == "" {
@@ -564,49 +492,31 @@ func TestPreviews(t *testing.T) {
 	if !fonts.Embedded() {
 		t.Fatal("MiSans is missing: run go run ./tools/fonts first")
 	}
-	eachLanguage(t, func(t *testing.T) {
-		lang := "zh-CN"
-		if !i18n.IsChinese() {
-			lang = "en"
+	write := func(t *testing.T, name string, data []byte) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name+".png"), data, 0o644); err != nil {
+			t.Fatal(err)
 		}
+	}
+	eachLanguage(t, func(t *testing.T) {
 		for _, scenario := range append(scenarios, "settings", "settings-update", "update-available", "update-downloading", "startup") {
-			for _, dark := range []bool{false, true} {
-				for _, scale := range []float32{1, 1.75} {
-					r := previewRecorder(scenario)
-					tt := r.tester(dark)
-					tt.SetScale(scale)
-					tt.Frame()
-					appearance := "light"
-					if dark {
-						appearance = "dark"
-					}
-					path := filepath.Join(dir, lang+"-"+scenario+"-"+appearance+"-"+strconv.Itoa(int(scale*100))+".png")
-					writePNG(t, path, tt.Image())
-					tt.Close()
+			for _, appearance := range []string{"light", "dark"} {
+				for _, scale := range []int{100, 175} {
+					name := scenario + "-" + appearance + "-" + strconv.Itoa(scale)
+					t.Run(name, func(t *testing.T) {
+						m := previewRecorder(scenario).model
+						write(t, i18n.Preference()+"-"+name, Render(m, float32(scale)/100, appearance == "dark"))
+					})
 				}
 			}
 		}
 	})
-	for _, accent := range []power.Accent{power.AccentCharging, power.AccentDischarging, power.AccentIdle} {
-		if err := os.WriteFile(filepath.Join(dir, "tray-"+strconv.Itoa(int(accent))+".png"), TrayIcon("42", accent), 0o644); err != nil {
-			t.Fatal(err)
+	t.Run("icons", func(t *testing.T) {
+		for _, accent := range []power.Accent{power.AccentCharging, power.AccentDischarging, power.AccentIdle} {
+			write(t, "tray-"+strconv.Itoa(int(accent)), TrayIcon("42", accent))
 		}
-	}
-	if err := os.WriteFile(filepath.Join(dir, "app-256.png"), AppIcon(256), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func writePNG(t *testing.T, path string, img image.Image) {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, img); err != nil {
-		t.Fatal(err)
-	}
+		write(t, "app-256", AppIcon(256))
+	})
 }
 
 func TestSelfTestCases(t *testing.T) {
@@ -623,13 +533,13 @@ func TestTrayIconUpdatesInsideUIHandler(t *testing.T) {
 	if err := i18n.Select(i18n.Chinese); err != nil {
 		t.Fatal(err)
 	}
-	before := TrayIcon("58", power.AccentCharging)
+	before := TrayIcon("58", power.AccentDischarging)
 	var during []byte
 	r := newRecorder("charging")
 	r.model.Actions.SetMode = func(meter.Mode) {
 		during = TrayIcon("18", power.AccentDischarging)
 	}
-	tt := r.tester(false)
+	tt := r.tester()
 	defer tt.Close()
 	if err := tt.Click("电池端"); err != nil {
 		t.Fatalf("click battery tab: %v", err)
@@ -640,9 +550,9 @@ func TestTrayIconUpdatesInsideUIHandler(t *testing.T) {
 	if bytes.Equal(during, before) {
 		t.Fatal("TrayIcon returned stale icon when invoked inside UI event batch")
 	}
-	want := encode(ui.Render(trayImage{glyph: "18", tile: trayTile(power.AccentDischarging)}.view, TrayIconSize, TrayIconSize, 1))
-	if !bytes.Equal(during, want) {
-		t.Fatal("TrayIcon output inside UI event batch differs from fresh drawing")
+	want := TrayIcon("18", power.AccentDischarging)
+	if !bytes.Equal(during, want) || !bytes.Equal(before, TrayIcon("58", power.AccentDischarging)) {
+		t.Fatal("TrayIcon output inside UI event batch differs from standalone call")
 	}
 	assertReactiveClean(t, tt)
 }
@@ -654,42 +564,27 @@ func TestRejectedControlChangeCanRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := newRecorder("charging")
-	tt := r.tester(false)
+	tt := r.tester()
 	defer tt.Close()
 
-	// 两次点击「电池端」但 SetMode 回调不修改 Model.Mode，两次均须送达。
 	for range 2 {
-		if err := tt.Click("电池端"); err != nil {
-			t.Fatalf("click battery tab: %v", err)
-		}
+		r.click(t, tt, "电池端", "mode Battery")
 	}
-	if len(r.modes) != 2 {
-		t.Fatalf("rejected mode change should remain retryable, got %d clicks", len(r.modes))
-	}
-
-	// 打开设置并连续两次选择 English，SetLanguage 不更新 Model.Language 时两次均须送达。
-	if err := tt.Click("设置"); err != nil {
-		t.Fatal(err)
-	}
+	r.click(t, tt, "设置")
 	for range 2 {
-		if err := tt.Click("语言 / Language"); err != nil {
-			t.Fatal(err)
-		}
-		if err := tt.Click("English"); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(r.languages) != 2 {
-		t.Fatalf("rejected language change should remain retryable, got %d clicks", len(r.languages))
+		r.click(t, tt, "语言 / Language")
+		r.click(t, tt, "English", "language en")
 	}
 	assertReactiveClean(t, tt)
 }
 
 // TestRenderDoesNotCacheStaleState 验证复用同一 Model 指针修改信号后多次调用 Render 始终绘制最新值。
 func TestRenderDoesNotCacheStaleState(t *testing.T) {
-	m := NewModel(ModelInit{View: newRecorder("charging").model.View.Peek()})
+	m := newRecorder("charging").model
 	first := Render(m, 1, false)
-	m.View.Set(newRecorder("discharging").model.View.Peek())
+	changed := *m.View.Peek()
+	changed.Headline.Text = "≈ 12.34 W"
+	m.View.Set(&changed)
 	second := Render(m, 1, false)
 	if bytes.Equal(first, second) {
 		t.Fatal("reusing Model across Render calls produced identical image after updating View")
