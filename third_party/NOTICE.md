@@ -47,7 +47,7 @@ retained in `LICENSE.Lucide.txt` and included in the same notice export.
 
 A PawnIO module that exposes a whitelisted set of Intel MSRs, including
 `MSR_PLATFORM_ENERGY_STATUS` (`0x64D`). This program uses it to read platform
-power; see the "平台功率" section of the README.
+power; see `docs/design.md` and `docs/research/system-input-power.md`.
 
 | | |
 |---|---|
