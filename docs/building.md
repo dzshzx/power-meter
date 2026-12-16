@@ -1,4 +1,4 @@
-# 构建、打包与仓库结构
+# 构建与打包
 
 Power Meter 使用 Go 与 [mygo](https://github.com/egoist/mygo) 原生界面编写，仅支持 `windows/amd64`，可在 Linux 或 Windows 上交叉编译。正式发布与 Windows CI 验证均在 Linux 上构建产物并交给 Windows 测试。
 

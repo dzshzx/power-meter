@@ -27,7 +27,7 @@ PowerMeter.exe --power-probe report.txt 10        # 逐源探测并采样 10 秒
 PowerMeter.exe --third-party-notices notices.txt  # 导出第三方许可声明
 ```
 
-其余开关见[设计说明](docs/design.md#命令行开关)，构建与结构见[构建指南](docs/building.md)。
+其余开关见[设计说明](docs/design.md#命令行开关)，构建与验证见[构建指南](docs/building.md)。
 
 ## 文档索引
 
