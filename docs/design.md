@@ -36,7 +36,7 @@
 ## 受保护开机自启
 
 - **任务计划程序**：管理员勾选「开机自启（登录后）」后注册计划任务 `PowerMeter.Logon.<SID>`，以最高可用权限带 `--autostart` 登录启动进托盘（允许电池供电、无空闲/网络/时限条件，遵循 Windows [任务权限模型](https://learn.microsoft.com/en-us/windows/win32/taskschd/security-contexts-for-running-tasks)）。
-- **单实例与同步入口**：手动再开来源程序会唤回已有自启实例，重复触发自启直接退出；安装包升级经 `--sync-autostart` 刷新副本，取消勾选或卸载经 `--remove-autostart` 清理本安装任务与副本（普通权限下先删任务、副本留待下次提权清理）。
+- **单实例与同步入口**：手动再开来源程序会唤回已有自启实例，重复触发自启直接退出；安装包升级经 `--sync-autostart` 刷新副本（拒 UAC 则过期副本保留旧版）；卸载经 `--remove-autostart` 清理本安装任务与副本（仅删任务失败时中止卸载，拒删副本 UAC 继续卸载并提示副本路径）；不接管其他手工注册表或启动文件夹项。
 - **受保护副本与异常任务边界**：副本路径、DACL 权限、便携版移位及非本程序同名任务处理规则以 [protected-autostart.md](testing/protected-autostart.md#安全约束) 与 [ui-localization.md](testing/ui-localization.md#安装包) 为准。
 
 ## 应用内自更新
