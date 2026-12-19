@@ -8,4 +8,4 @@
 - 分层：meter.Session→View，gui 只绘；快照仅来自 power.Compose；自启策略纯函数补单测。
 - 界面与内存：改外观按 ui-localization.md 预览；mygo 独立升级；工作集 <30 MB（实机测）。
 - 字体：改文案跑 `go run ./tools/fonts`，不入库；设置须留 MiSans 声明。
-- 验证：`bash scripts/check.sh`；改依赖先过 windows-validation.yml。
+- 验证：改依赖先过 windows-validation.yml。
